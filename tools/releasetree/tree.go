@@ -22,6 +22,10 @@ type options struct {
 	// Allowlist holds the patterns of docs/release-allowlist.txt; a file the
 	// tree would hold outside them is an error.
 	Allowlist []string
+	// Binaries are the executables of the six systems, by path in the tree.
+	// Nil builds the tree without them, for the tests and the checks that do
+	// not need a build.
+	Binaries map[string][]byte
 	// MCP, when not nil, adds an MCP server entry to every host. The release
 	// never sets it.
 	MCP *mcpServer
@@ -106,7 +110,16 @@ func buildTree(o options) (map[string][]byte, error) {
 		files[name] = data
 	}
 
+	if o.Binaries != nil {
+		if err := addBinaries(files, o.Binaries); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := validateTree(files, o.Allowlist); err != nil {
+		return nil, fmt.Errorf("the release tree is not valid:\n%w", err)
+	}
+	if err := checkManifestVersions(files, o.Version); err != nil {
 		return nil, fmt.Errorf("the release tree is not valid:\n%w", err)
 	}
 	return files, nil

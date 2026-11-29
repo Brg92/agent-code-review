@@ -32,17 +32,6 @@ const (
 	launcherTreeDir = "bin/"
 )
 
-// isExecutable reports whether the file at path of the tree has git mode
-// 100755. Only the shell launcher has.
-func isExecutable(path string) bool {
-	for _, l := range launchers {
-		if l.Executable && path == launcherTreeDir+l.Name {
-			return true
-		}
-	}
-	return false
-}
-
 // gitMode is the git mode of the file at path of the tree.
 func gitMode(path string) string {
 	if isExecutable(path) {
