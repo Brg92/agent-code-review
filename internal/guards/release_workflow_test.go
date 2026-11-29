@@ -56,6 +56,22 @@ func keys(lines []string, indent int) []string {
 	return out
 }
 
+const (
+	// targetDefault is this repository and the branch release, unless a
+	// repository variable of the same name says otherwise.
+	targetDefault = "${{ vars.RELEASE_TARGET || format('{0}#release', github.repository) }}"
+	pushLine      = `git push "git@github.com:${repo}.git" "+HEAD:refs/heads/${branch}"`
+	commitLine    = `git commit --quiet --message "release: v${VERSION}"`
+)
+
+// targetSteps are the lines of the push step that split and check the target.
+var targetSteps = []string{
+	`target="$RELEASE_TARGET"`,
+	`repo="${target%%#*}"`,
+	`branch="${target#*#}"`,
+	`|| [ "$branch" = main ]; then`,
+}
+
 var pinned = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s+\S+@[0-9a-f]{40}\s+#\s+v\d`)
 
 // checkReleaseWorkflow returns every way the release workflow breaks the
@@ -120,8 +136,8 @@ func checkReleaseWorkflow(text string) []string {
 		}
 		if strings.Contains(code, "git push") {
 			pushes++
-			if !strings.Contains(code, "+HEAD:refs/heads/release") {
-				fail("a push that is not exactly +HEAD:refs/heads/release: %q", code)
+			if code != pushLine {
+				fail("the only push is %s, got %q", pushLine, code)
 			}
 		}
 		for _, banned := range []string{"git tag", "--tags", "--mirror", "--delete", "git branch", "gh release delete", "gh release edit", "gh api", "git rebase", "git merge ", "pull_request"} {
@@ -134,12 +150,51 @@ func checkReleaseWorkflow(text string) []string {
 				fail("gh release may only view and create: %q", code)
 			}
 		}
+		lower := strings.ToLower(code)
+		for _, attribution := range []string{"co-authored-by", "generated with", "claude"} {
+			if strings.Contains(lower, attribution) {
+				fail("AI attribution %q in the workflow: %q", attribution, code)
+			}
+		}
 	}
 	if pushes != 1 {
-		fail("the workflow must push exactly once, to release; it pushes %d times", pushes)
+		fail("the workflow must push exactly once, to the target; it pushes %d times", pushes)
 	}
-	if inBuild := strings.Contains(strings.Join(build, "\n"), "git push"); inBuild {
+	if strings.Contains(strings.Join(build, "\n"), "git push") {
 		fail("the build job must not push")
+	}
+
+	// The target is one parameter, defined once for the whole workflow.
+	if env, ok := block(lines, 0, "env"); !ok || !slices.Equal(trimmed(env), []string{"RELEASE_TARGET: " + targetDefault}) {
+		fail("the workflow env must be exactly RELEASE_TARGET: %s, got %q", targetDefault, trimmed(env))
+	}
+	definitions := 0
+	for _, l := range lines {
+		if strings.HasPrefix(strings.TrimSpace(l), "RELEASE_TARGET:") {
+			definitions++
+		}
+	}
+	if definitions != 1 {
+		fail("RELEASE_TARGET must be defined once, it is defined %d times", definitions)
+	}
+
+	// The push step splits it, refuses what is not <owner>/<repo>#<branch> or
+	// is main, and only then pushes, to what it split.
+	script := strings.Join(trimmed(publish), "\n")
+	last := -1
+	for _, want := range targetSteps {
+		i := strings.Index(script, want)
+		if i < 0 || i < last {
+			fail("the push step must contain, in this order, %q", want)
+			break
+		}
+		last = i
+	}
+	if i, j := strings.Index(script, targetSteps[len(targetSteps)-1]), strings.Index(script, pushLine); i < 0 || j < i {
+		fail("the push must come after the checks of the target")
+	}
+	if !slices.Contains(trimmed(publish), commitLine) {
+		fail("the orphan commit must be made with exactly %q", commitLine)
 	}
 	return problems
 }
@@ -185,7 +240,25 @@ func TestReleaseWorkflowCheckCatchesBreaches(t *testing.T) {
 		{"short sha", func(s string) string {
 			return strings.Replace(s, "uses: actions/checkout@", "uses: actions/checkout@"+sha[:7]+" # v1\n      - uses: actions/checkout@", 1)
 		}, "not pinned"},
-		{"push to main", func(s string) string { return s + "      - run: git push origin HEAD:main\n" }, "not exactly +HEAD:refs/heads/release"},
+		{"push to main", func(s string) string { return s + "      - run: git push origin HEAD:main\n" }, "the only push is"},
+		{"push to another repository", func(s string) string {
+			return strings.Replace(s, `"git@github.com:${repo}.git"`, `"git@github.com:other/repo.git"`, 1)
+		}, "the only push is"},
+		{"push to a fixed branch", func(s string) string {
+			return strings.Replace(s, `"+HEAD:refs/heads/${branch}"`, `"+HEAD:refs/heads/release"`, 1)
+		}, "the only push is"},
+		{"target defaults to main", func(s string) string { return strings.Replace(s, "#release'", "#main'", 1) }, "RELEASE_TARGET"},
+		{"target defined twice", func(s string) string {
+			return strings.Replace(s, "      TAG: ${{ github.ref_name }}", "      RELEASE_TARGET: other/repo#main\n      TAG: ${{ github.ref_name }}", 1)
+		}, "defined"},
+		{"target not split", func(s string) string { return strings.Replace(s, `repo="${target%%#*}"`, `repo="$RELEASE_TARGET"`, 1) }, "in this order"},
+		{"main is not refused", func(s string) string { return strings.Replace(s, ` || [ "$branch" = main ]`, "", 1) }, "in this order"},
+		{"commit message differs", func(s string) string {
+			return strings.Replace(s, `--message "release: v${VERSION}"`, `--message "release ${VERSION}"`, 1)
+		}, "orphan commit"},
+		{"commit message with attribution", func(s string) string {
+			return strings.Replace(s, `--message "release: v${VERSION}"`, `--message "release: v${VERSION}" --message "Co-Authored-By: x"`, 1)
+		}, "attribution"},
 		{"push tags", func(s string) string { return s + "      - run: git push --tags\n" }, "not allowed"},
 		{"delete a release", func(s string) string { return s + "      - run: gh release delete v1\n" }, "gh release"},
 		{"create a tag", func(s string) string { return s + "      - run: git tag v1\n" }, "git tag"},

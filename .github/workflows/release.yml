@@ -14,6 +14,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Where the release tree is pushed, as <owner>/<repo>#<branch>: the only
+  # place this workflow pushes to. Unless the repository variable
+  # RELEASE_TARGET says otherwise, it is this repository and the branch
+  # release. The deploy key must belong to that repository.
+  RELEASE_TARGET: ${{ vars.RELEASE_TARGET || format('{0}#release', github.repository) }}
+
 defaults:
   run:
     shell: bash
@@ -152,17 +159,25 @@ jobs:
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/release-branch"
-          mkdir "$work"
-          tar -xzf "dist/archives/agent-code-review_${VERSION}_plugin.tar.gz" -C "$work" --strip-components=1
+          target="$RELEASE_TARGET"
+          repo="${target%%#*}"
+          branch="${target#*#}"
+          if ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || ! [[ "$branch" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || [ "$branch" = main ]; then
+            echo "::error::RELEASE_TARGET must be <owner>/<repo>#<branch> and the branch must not be main"
+            exit 1
+          fi
+          unpacked="$RUNNER_TEMP/unpacked"
+          mkdir "$unpacked"
+          unzip -q "dist/archives/agent-code-review-plugin_${VERSION}.zip" -d "$unpacked"
+          work="$unpacked/agent-code-review-plugin_${VERSION}"
           cd "$work"
           git init --quiet --initial-branch=release
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --all
           executables=$(git ls-files --stage | grep -c '^100755 ' || true)
-          if [ "$executables" -ne 7 ]; then
-            echo "::error::$executables files have mode 100755, want 7: the launcher and the six executables"
+          if [ "$executables" -ne 8 ]; then
+            echo "::error::$executables files have mode 100755, want 8: both launchers and the six executables"
             exit 1
           fi
           git commit --quiet --message "release: v${VERSION}"
@@ -171,7 +186,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$key"
           printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known-hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known-hosts -o StrictHostKeyChecking=yes"
-          git push "git@github.com:${GITHUB_REPOSITORY}.git" +HEAD:refs/heads/release
+          git push "git@github.com:${repo}.git" "+HEAD:refs/heads/${branch}"
           rm -f "$key"
       - name: create the GitHub Release
         env:
