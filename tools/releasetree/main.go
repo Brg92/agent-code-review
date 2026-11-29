@@ -2,8 +2,9 @@
 // every host with the version injected, one agent per host translated from the
 // neutral source, the skills, the packs, the schemas, the licence and the
 // README and the two launchers of bin/, restricted to
-// docs/release-allowlist.txt. It writes no binary. It is a development tool and
-// never ships.
+// docs/release-allowlist.txt. It builds no executable: those come from
+// tools/releasebuild through -binaries. It is a development tool and never
+// ships.
 //
 // Usage:
 //
