@@ -24,7 +24,7 @@ type launcher struct {
 
 var launchers = []launcher{
 	{Name: "agent-code-review", Executable: true, Start: "#!/bin/sh\n"},
-	{Name: "agent-code-review.cmd", Start: "@echo off\n", CRLF: true},
+	{Name: "agent-code-review.cmd", Executable: true, Start: "@echo off\n", CRLF: true},
 }
 
 const (

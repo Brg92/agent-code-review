@@ -55,7 +55,7 @@ func TestTreeHoldsTheExecutables(t *testing.T) {
 		}
 	}
 	if gitMode("skills/code-review/SKILL.md") != "100644" || gitMode("bin/linux-amd64/other") != "100644" {
-		t.Error("only the launcher and the executables have mode 100755")
+		t.Error("only the launchers and the executables have mode 100755")
 	}
 	if modes := treeModes(files); !strings.Contains(modes, "100755 bin/windows-arm64/agent-code-review.exe\n") {
 		t.Errorf("treeModes does not list the executables:\n%s", modes)
@@ -164,5 +164,23 @@ func TestManifestsCarryTheVersion(t *testing.T) {
 	}
 	if err := checkManifestVersions(files, "1.0.0"); err == nil {
 		t.Error("checkManifestVersions accepted manifests of another version")
+	}
+}
+
+// D267, D273: the six executables and both launchers are 0755, and nothing
+// else. The release workflow checks the same number of files.
+func TestTreeHasEightExecutableFiles(t *testing.T) {
+	files := buildReal(t, func(o *options) { o.Binaries = fakeBinaries() })
+	var got []string
+	for _, p := range sortedPaths(files) {
+		if gitMode(p) == "100755" {
+			got = append(got, p)
+		}
+	}
+	if len(got) != 8 {
+		t.Errorf("%d files have mode 100755: %v, want the six executables and both launchers", len(got), got)
+	}
+	if want := "bin/agent-code-review.cmd"; !slices.Contains(got, want) {
+		t.Errorf("%s is not executable", want)
 	}
 }

@@ -15,8 +15,8 @@
 // output is the same, byte for byte, on every run and every system; the
 // last line printed ends with the SHA-256 of the tree, to compare runs, and
 // -digest writes it alone to a file once the tree is written. -modes writes
-// the git mode of every file, "100755 bin/agent-code-review" for the
-// executable launcher and the executables and 100644 for the rest, for whoever
+// the git mode of every file, "100755 bin/agent-code-review" for the two
+// launchers and the six executables and 100644 for the rest, for whoever
 // builds the commit on a file system without an executable bit. The
 // optional MCP server entry of the hosts is not reachable from the command
 // line: it is never part of a release.

@@ -38,7 +38,7 @@ It prints the folder the executable was started from and the root where the pack
 
 ## Launchers
 
-`plugin/bin/agent-code-review` (POSIX `sh`) and `plugin/bin/agent-code-review.cmd` (Windows) are copied to `bin/` of the release tree, the first with the executable bit (git mode `100755`). Each one:
+`plugin/bin/agent-code-review` (POSIX `sh`) and `plugin/bin/agent-code-review.cmd` (Windows) are copied to `bin/` of the release tree, both with the executable bit (git mode `100755`, as the six executables). Each one:
 
 - picks `<os>-<arch>/agent-code-review[.exe]` in the folder it is in, `bin/`, also when started through a symbolic link: `uname -s` and `uname -m` on POSIX (`x86_64` is `amd64`, `aarch64` and `arm64` are `arm64`), `%PROCESSOR_ARCHITECTURE%` and `%PROCESSOR_ARCHITEW6432%` on Windows. The six targets are `linux`, `darwin` and `windows` on `amd64` and `arm64`;
 - passes the arguments unchanged and ends with the exit code of the executable;

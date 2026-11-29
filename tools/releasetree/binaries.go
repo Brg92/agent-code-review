@@ -35,7 +35,7 @@ func (t target) exeName() string {
 func (t target) treePath() string { return launcherTreeDir + t.String() + "/" + t.exeName() }
 
 // isExecutable reports whether the file at path of the tree has git mode
-// 100755: the shell launcher and the executables.
+// 100755: both launchers and the executables.
 func isExecutable(path string) bool {
 	for _, l := range launchers {
 		if l.Executable && path == launcherTreeDir+l.Name {
