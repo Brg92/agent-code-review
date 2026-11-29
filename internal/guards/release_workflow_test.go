@@ -57,9 +57,11 @@ func keys(lines []string, indent int) []string {
 }
 
 const (
-	// targetDefault is this repository and the branch release, unless a
-	// repository variable of the same name says otherwise.
-	targetDefault = "${{ vars.RELEASE_TARGET || format('{0}#release', github.repository) }}"
+	// targetDefault is this repository and the branch release, a constant of
+	// the file. Changing where the workflow force-pushes is a change of this
+	// line and of this test, so it goes through a pull request with review and
+	// CI, never through a repository setting (D275).
+	targetDefault = "${{ github.repository }}#release"
 	pushLine      = `git push "git@github.com:${repo}.git" "+HEAD:refs/heads/${branch}"`
 	commitLine    = `git commit --quiet --message "release: v${VERSION}"`
 )
@@ -140,7 +142,10 @@ func checkReleaseWorkflow(text string) []string {
 				fail("the only push is %s, got %q", pushLine, code)
 			}
 		}
-		for _, banned := range []string{"git tag", "--tags", "--mirror", "--delete", "git branch", "gh release delete", "gh release edit", "gh api", "git rebase", "git merge ", "pull_request"} {
+		for _, banned := range []string{"git tag", "--tags", "--mirror", "--delete", "git branch", "gh release delete", "gh release edit", "gh api", "git rebase", "git merge ", "pull_request",
+			// Nothing outside the file may reach the target: no repository
+			// variable, input, event payload, earlier step or env context.
+			"vars.", "inputs.", "github.event", "GITHUB_ENV", "${{ env.", "workflow_dispatch", "workflow_call"} {
 			if strings.Contains(code, banned) {
 				fail("%q is not allowed in the release workflow: %q", banned, code)
 			}
@@ -247,7 +252,28 @@ func TestReleaseWorkflowCheckCatchesBreaches(t *testing.T) {
 		{"push to a fixed branch", func(s string) string {
 			return strings.Replace(s, `"+HEAD:refs/heads/${branch}"`, `"+HEAD:refs/heads/release"`, 1)
 		}, "the only push is"},
-		{"target defaults to main", func(s string) string { return strings.Replace(s, "#release'", "#main'", 1) }, "RELEASE_TARGET"},
+		{"target defaults to main", func(s string) string { return strings.Replace(s, "}}#release", "}}#main", 1) }, "RELEASE_TARGET"},
+		{"target from a repository variable", func(s string) string {
+			return strings.Replace(s, "${{ github.repository }}#release", "${{ vars.RELEASE_TARGET || format('{0}#release', github.repository) }}", 1)
+		}, "vars."},
+		{"target from a variable only", func(s string) string {
+			return strings.Replace(s, "${{ github.repository }}#release", "${{ vars.RELEASE_TARGET }}", 1)
+		}, "RELEASE_TARGET: ${{ github.repository }}#release"},
+		{"target from an input", func(s string) string {
+			return strings.Replace(s, "${{ github.repository }}#release", "${{ inputs.target }}", 1)
+		}, "inputs."},
+		{"target from the event", func(s string) string {
+			return strings.Replace(s, "${{ github.repository }}#release", "${{ github.event.head_commit.message }}", 1)
+		}, "github.event"},
+		{"target from the env context", func(s string) string {
+			return strings.Replace(s, "${{ github.repository }}#release", "${{ env.OTHER }}", 1)
+		}, "${{ env."},
+		{"target set by an earlier step", func(s string) string {
+			return strings.Replace(s, "          set -euo pipefail\n          target=", "          set -euo pipefail\n          echo \"RELEASE_TARGET=x/y#z\" >> \"$GITHUB_ENV\"\n          target=", 1)
+		}, "GITHUB_ENV"},
+		{"step overrides the target", func(s string) string {
+			return strings.Replace(s, "          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}", "          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}\n          RELEASE_TARGET: x/y#z", 1)
+		}, "defined"},
 		{"target defined twice", func(s string) string {
 			return strings.Replace(s, "      TAG: ${{ github.ref_name }}", "      RELEASE_TARGET: other/repo#main\n      TAG: ${{ github.ref_name }}", 1)
 		}, "defined"},

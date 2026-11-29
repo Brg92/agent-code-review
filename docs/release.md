@@ -144,15 +144,16 @@ that fails before it can be run again; a run that stopped after it cannot, which
 is the rule "never write when a Release exists".
 
 The workflow never touches `main` or a tag. Its only push goes to the **target**,
-one workflow parameter, `RELEASE_TARGET`, written `<owner>/<repo>#<branch>`. Its
-default is this repository and `release`; to push somewhere else (for example the
-distribution repository of section 1.2) set the repository variable
-`RELEASE_TARGET` (**Settings → Secrets and variables → Actions → Variables**) and
-make the deploy key and the ruleset belong to that repository. The push step
-refuses a target that is not of that form and a branch called `main`. The commit
-message is `release: v<version>`, with nothing else. `internal/guards` fails if
-the trigger, the permissions, the environment, the pins, the definition of the
-target, the commit message or the single push to the target change.
+one workflow parameter, `RELEASE_TARGET`, written `<owner>/<repo>#<branch>`: a
+constant of the workflow file, this repository and `release`. No repository
+variable, input or setting changes it, so moving the force-push (for example to
+the distribution repository of section 1.2) is a change of that line, and of the
+guard, in a pull request with review and CI. The push step refuses a target that
+is not of that form and a branch called `main`. The commit message is
+`release: v<version>`, with nothing else. `internal/guards` fails if the trigger,
+the permissions, the environment, the pins, the value of the target (also if it
+comes from `vars.`, an input, the event, the `env` context or `GITHUB_ENV`), the
+commit message or the single push to the target change.
 
 ### The seven archives
 
@@ -206,7 +207,8 @@ Do these once, before the first release. `<owner>/<repo>` is this repository.
 
 - name `protect-release`, enforcement **Active**;
 - **Target branches → Add target → Include by pattern**: `release` (the branch of
-  the default `RELEASE_TARGET`; use the branch of the target if you changed it);
+  `RELEASE_TARGET`; if a pull request changes the target, change the pattern with
+  it);
 - rules: tick **Restrict deletions**, **Restrict updates** and **Block force
   pushes**; tick nothing else;
 - **Bypass list**: only the release identity, the deploy key, with mode
