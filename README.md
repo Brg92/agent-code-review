@@ -23,9 +23,39 @@ The command line is complete for the first stable release:
 
 Every command ends with an exit code that scripts and agents can branch on: [docs/exit-codes.md](docs/exit-codes.md).
 
+## Install the plugin from the marketplace
+
+The plugin is published on the `release` branch of this repository, which holds the generated release tree with the executables of the six systems (linux, macOS and Windows on amd64 and arm64). Add it at that ref; the default branch is the source code, not the plugin.
+
+Claude Code:
+
+```bash
+claude plugin marketplace add Brg92/agent-code-review#release
+```
+
+```bash
+claude plugin install agent-code-review@agent-code-review
+```
+
+GitHub Copilot CLI:
+
+```bash
+copilot plugin marketplace add Brg92/agent-code-review#release
+```
+
+```bash
+copilot plugin install agent-code-review@agent-code-review
+```
+
+GitHub Copilot in JetBrains IDEs and Android Studio does not document a way to add a marketplace from a git repository, nor whether it takes a ref ([docs/release.md](docs/release.md), section 1.2); it is checked before the first stable release. Until then, use the archives below.
+
+## Install from the archives
+
+Each [GitHub Release](https://github.com/Brg92/agent-code-review/releases) has one archive per system, `agent-code-review_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows), the archive `agent-code-review_<version>_plugin.tar.gz` with the whole plugin, and `SHA256SUMS`. Unpack the archive of your system: it holds one folder with the executable, `packs/` and `schemas/`. Keep them together and add that folder to the `PATH`; then `agent-code-review doctor` shows where the packs and schemas were found ([docs/runtime-layout.md](docs/runtime-layout.md)). To check what you downloaded, see [docs/release.md](docs/release.md), section 5.
+
 ## Install the plugin from a local path (development)
 
-The plugin is not released yet. To try it in Claude Code, write the release tree from the sources and install it from that directory:
+To try the plugin from the sources, write the release tree and install it from that directory:
 
 ```bash
 go run ./tools/releasetree -out /tmp/acr-tree
@@ -39,7 +69,7 @@ claude plugin marketplace add /tmp/acr-tree
 claude plugin install agent-code-review@agent-code-review
 ```
 
-The directory must not exist or must be empty. The tree holds the launchers in `bin/` but no executable yet (`bin/<os>-<arch>/` is filled by the release build): the `agent-code-review` command has to be on your `PATH`, for example from `go build ./cmd/agent-code-review`. Pass `-version <semver>` to put another version in the manifests (the default is `0.0.0-dev`). Run `claude plugin validate /tmp/acr-tree` to check what was written. The generated files are never committed.
+The directory must not exist or must be empty. Without `-binaries` the tree holds the launchers in `bin/` but no executable: the `agent-code-review` command has to be on your `PATH`, for example from `go build ./cmd/agent-code-review`. `go run ./tools/releasebuild -out <dir> -version <semver>` builds the six executables, and `-binaries <dir>` of `releasetree` puts them in the tree, as the release does. Pass `-version <semver>` to put another version in the manifests (the default is `0.0.0-dev`). Run `claude plugin validate /tmp/acr-tree` to check what was written. The generated files are never committed.
 
 ## Running the command from an agent
 
