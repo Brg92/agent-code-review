@@ -22,6 +22,10 @@ type options struct {
 	// Allowlist holds the patterns of docs/release-allowlist.txt; a file the
 	// tree would hold outside them is an error.
 	Allowlist []string
+	// Binaries are the executables of the six systems, by path in the tree.
+	// Nil builds the tree without them, for the tests and the checks that do
+	// not need a build.
+	Binaries map[string][]byte
 	// MCP, when not nil, adds an MCP server entry to every host. The release
 	// never sets it.
 	MCP *mcpServer
@@ -106,7 +110,16 @@ func buildTree(o options) (map[string][]byte, error) {
 		files[name] = data
 	}
 
+	if o.Binaries != nil {
+		if err := addBinaries(files, o.Binaries); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := validateTree(files, o.Allowlist); err != nil {
+		return nil, fmt.Errorf("the release tree is not valid:\n%w", err)
+	}
+	if err := checkManifestVersions(files, o.Version); err != nil {
 		return nil, fmt.Errorf("the release tree is not valid:\n%w", err)
 	}
 	return files, nil
@@ -207,6 +220,18 @@ func readAllowlist(src fs.FS) ([]string, error) {
 	return release.ParseAllowlist(string(data)), nil
 }
 
+// checkEmptyDir accepts a directory that does not exist or has nothing in it.
+func checkEmptyDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case err == nil && len(entries) > 0:
+		return fmt.Errorf("%s is not empty", dir)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return nil
+}
+
 // writeTree writes the files below dir, which must not exist or be empty.
 // Files are written in path order, with the same modes everywhere: 0644, and
 // 0755 for the executable ones.
@@ -216,11 +241,7 @@ func writeTree(dir string, files map[string][]byte) error {
 			return fmt.Errorf("%q is not a clean relative path", p)
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	switch {
-	case err == nil && len(entries) > 0:
-		return fmt.Errorf("%s is not empty", dir)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
+	if err := checkEmptyDir(dir); err != nil {
 		return err
 	}
 	for _, p := range sortedKeys(files) {

@@ -28,8 +28,8 @@ func TestTreeHoldsTheLaunchers(t *testing.T) {
 	if !bytes.HasPrefix(cmd, []byte("@echo off\r\n")) || bytes.Count(cmd, []byte("\n")) != bytes.Count(cmd, []byte("\r\n")) {
 		t.Errorf("%s must have CRLF line endings on every line:\n%q", cmdLauncher, cmd)
 	}
-	if !isExecutable(shLauncher) || isExecutable(cmdLauncher) || isExecutable("skills/code-review/SKILL.md") {
-		t.Error("only the sh launcher is executable")
+	if !isExecutable(shLauncher) || !isExecutable(cmdLauncher) || isExecutable("skills/code-review/SKILL.md") {
+		t.Error("both launchers are executable (D267, D273), nothing else of bin/ but the executables is")
 	}
 }
 
@@ -71,7 +71,7 @@ func TestBuildRefusesALauncherThatIsNotOne(t *testing.T) {
 	}
 }
 
-func TestWriteTreeMarksTheShLauncherExecutable(t *testing.T) {
+func TestWriteTreeMarksBothLaunchersExecutable(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "tree")
 	if err := writeTree(out, buildReal(t, nil)); err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestWriteTreeMarksTheShLauncherExecutable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no executable bit; the modes file records it")
 	}
-	for p, want := range map[string]os.FileMode{shLauncher: 0o755, cmdLauncher: 0o644, "plugin.json": 0o644} {
+	for p, want := range map[string]os.FileMode{shLauncher: 0o755, cmdLauncher: 0o755, "plugin.json": 0o644} {
 		info, err := os.Stat(filepath.Join(out, filepath.FromSlash(p)))
 		if err != nil || info.Mode().Perm() != want {
 			t.Errorf("%s: mode %v, err %v, want %v", p, info.Mode().Perm(), err, want)
@@ -89,7 +89,7 @@ func TestWriteTreeMarksTheShLauncherExecutable(t *testing.T) {
 
 func TestTreeModes(t *testing.T) {
 	files := map[string][]byte{"bin/agent-code-review": nil, "bin/agent-code-review.cmd": nil, "a/b": nil}
-	want := "100644 a/b\n100755 bin/agent-code-review\n100644 bin/agent-code-review.cmd\n"
+	want := "100644 a/b\n100755 bin/agent-code-review\n100755 bin/agent-code-review.cmd\n"
 	if got := treeModes(files); got != want {
 		t.Errorf("treeModes = %q, want %q", got, want)
 	}
@@ -114,7 +114,7 @@ func TestRunWritesTheModesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"100755 bin/agent-code-review\n", "100644 bin/agent-code-review.cmd\n", "100644 plugin.json\n"} {
+	for _, want := range []string{"100755 bin/agent-code-review\n", "100755 bin/agent-code-review.cmd\n", "100644 plugin.json\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("modes file has no line %q:\n%s", want, data)
 		}

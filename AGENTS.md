@@ -36,7 +36,7 @@ plugin/                  skills, agents, manifests (templates), hooks,
                          bin/ (launchers: sh and cmd, no logic but picking the executable)
 schemas/                 JSON Schemas (schema: 1)
 testdata/                synthetic fixtures only
-tools/                   dev-only tools, never shipped (releasetree writes the release tree)
+tools/                   dev-only tools, never shipped (releasebuild builds the executables, releasetree writes the release tree and the archives)
 docs/                    project docs for humans
 ```
 
@@ -83,6 +83,8 @@ The development agent performs remote actions on its own: pushing its branches, 
 **GitHub API calls and repository settings need explicit permission too.** Before any `gh api` call and any `gh repo edit`, ask and wait for a clear "yes", because their effect cannot be checked from the command prefix. Read-only commands (`gh pr view`, `gh pr checks`, `gh run view`, `gh run list`, `gh pr list`, `gh repo view`) stay autonomous.
 
 **Never**, not even with permission: force-push, push to `main`, delete remote branches, delete repositories, merge or delete sandbox scenario branches or pull requests. Fine-grained tokens are edited by the maintainer only. If `gh` is unavailable, give the exact commands instead.
+
+**The one exception to the force-push ban is not the development agent's.** The release workflow (`.github/workflows/release.yml`, described in `docs/release.md`) force-pushes the `release` branch, and only that branch, with its own dedicated identity (the deploy key stored as a secret of the environment `release`), after the developer has approved its publish job. It never touches `main` or any tag. The development agent still never force-pushes, never creates or pushes a tag, never runs the release workflow for real, and never creates a deploy key, secret, environment or ruleset: those are the developer's actions.
 
 ## 7. Working style
 

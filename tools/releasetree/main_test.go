@@ -135,3 +135,115 @@ func TestRunWritesTheDigestFile(t *testing.T) {
 		t.Errorf("unwritable digest: exit %d, want 1", code)
 	}
 }
+
+func writeFakeBinaries(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for p, data := range fakeBinaries() {
+		full := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(p, "bin/")))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRunWritesTheArchives(t *testing.T) {
+	dir := t.TempDir()
+	tree, archives := filepath.Join(dir, "tree"), filepath.Join(dir, "archives")
+	code, stdout, stderr := runTool(t, "-src", repoRoot, "-out", tree, "-version", "0.9.0-beta.1",
+		"-binaries", writeFakeBinaries(t), "-archives", archives)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	entries, err := os.ReadDir(archives)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 8 || names[0] != "SHA256SUMS" {
+		t.Fatalf("archives directory = %v, want SHA256SUMS and the seven archives", names)
+	}
+	sums, err := os.ReadFile(filepath.Join(archives, "SHA256SUMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(sums), "\n") != 7 {
+		t.Errorf("SHA256SUMS = %q, want seven lines", sums)
+	}
+	for _, name := range names[1:] {
+		if !strings.Contains(string(sums), "  "+name+"\n") || !strings.Contains(stdout, name) {
+			t.Errorf("%s is missing from SHA256SUMS or from the output", name)
+		}
+	}
+	// The executables of the written tree are the ones of the archives.
+	data, err := os.ReadFile(filepath.Join(tree, "bin", "linux-amd64", "agent-code-review"))
+	if err != nil || !bytes.Equal(data, fakeBinaries()["bin/linux-amd64/agent-code-review"]) {
+		t.Errorf("tree executable = %q, %v", data, err)
+	}
+}
+
+func TestRunArchivesUsageAndFailures(t *testing.T) {
+	bins := writeFakeBinaries(t)
+	dir := t.TempDir()
+	tests := []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"archives without binaries", []string{"-out", filepath.Join(dir, "a"), "-archives", filepath.Join(dir, "x")}, 2},
+		{"build metadata", []string{"-out", filepath.Join(dir, "b"), "-version", "1.0.0+x", "-binaries", bins, "-archives", filepath.Join(dir, "y")}, 2},
+		{"missing executables", []string{"-src", repoRoot, "-out", filepath.Join(dir, "c"), "-binaries", filepath.Join(dir, "none")}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if code, _, stderr := runTool(t, tt.args...); code != tt.code || stderr == "" {
+				t.Errorf("exit %d, stderr %q, want %d and a message", code, stderr, tt.code)
+			}
+		})
+	}
+
+	occupied := filepath.Join(dir, "occupied")
+	if err := os.MkdirAll(occupied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(occupied, "x"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := runTool(t, "-src", repoRoot, "-out", filepath.Join(dir, "d"), "-binaries", bins, "-archives", occupied)
+	if code != 1 || !strings.Contains(stderr, "not empty") {
+		t.Errorf("archives into a directory with files: exit %d, stderr %q, want 1 and a refusal", code, stderr)
+	}
+}
+
+func TestRunTagPrintsTheVersionOfATag(t *testing.T) {
+	tests := []struct {
+		tag, want string
+	}{
+		{"v1.0.0", "version=1.0.0\nprerelease=false\n"},
+		{"v0.9.0-beta.1", "version=0.9.0-beta.1\nprerelease=true\n"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := runTool(t, "-tag", tt.tag)
+		if code != 0 || stdout != tt.want || stderr != "" {
+			t.Errorf("-tag %s: exit %d, stdout %q, stderr %q; want 0, %q", tt.tag, code, stdout, stderr, tt.want)
+		}
+	}
+	for _, args := range [][]string{
+		{"-tag", "1.0.0"},
+		{"-tag", "v1"},
+		{"-tag", "v1.0.0+build"},
+		{"-tag", "v1.0.0", "-out", "x"},
+		{"-tag", "v1.0.0", "extra"},
+	} {
+		if code, stdout, stderr := runTool(t, args...); code != 2 || stdout != "" || stderr == "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2, nothing on stdout and a message", args, code, stdout, stderr)
+		}
+	}
+}

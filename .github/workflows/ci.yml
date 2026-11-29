@@ -199,3 +199,55 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 3
+
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+      - name: actionlint
+        # Lints every workflow, and the shell of its run steps with the
+        # shellcheck of the runner image.
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  release-build:
+    name: release build is reproducible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+      - name: build the executables, the tree and the archives twice
+        run: |
+          for run in a b; do
+            mkdir -p "$RUNNER_TEMP/$run"
+            go run ./tools/releasebuild -out "$RUNNER_TEMP/$run/bins" -version 0.0.0-ci > "$RUNNER_TEMP/$run/digests.txt"
+            go run ./tools/releasetree -out "$RUNNER_TEMP/$run/tree" -version 0.0.0-ci \
+              -binaries "$RUNNER_TEMP/$run/bins" -archives "$RUNNER_TEMP/$run/archives"
+          done
+      - name: the two builds have the same digests
+        run: |
+          cat "$RUNNER_TEMP/a/digests.txt"
+          diff "$RUNNER_TEMP/a/digests.txt" "$RUNNER_TEMP/b/digests.txt"
+          diff -r "$RUNNER_TEMP/a/bins" "$RUNNER_TEMP/b/bins"
+          diff -r "$RUNNER_TEMP/a/tree" "$RUNNER_TEMP/b/tree"
+          diff -r "$RUNNER_TEMP/a/archives" "$RUNNER_TEMP/b/archives"
+          (cd "$RUNNER_TEMP/a/archives" && sha256sum --check --strict SHA256SUMS)
+      - name: no generated file in the working copy
+        run: |
+          untracked=$(git status --porcelain)
+          if [ -n "$untracked" ]; then
+            echo "::error::the build changed the working copy:"
+            echo "$untracked"
+            exit 1
+          fi

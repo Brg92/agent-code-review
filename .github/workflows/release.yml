@@ -1,0 +1,200 @@
+name: Release
+
+# Runs only when a tag v* is pushed, never on a pull request or a branch. The
+# build job has no secret and can only read. The publish job waits for the
+# approval of the environment "release", attests the files, writes the branch
+# "release" and then creates the GitHub Release. Setup and steps are in
+# docs/release.md.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+env:
+  # Where the release tree is pushed, as <owner>/<repo>#<branch>: this
+  # repository and the branch release. It is a constant of this file, the only
+  # place this workflow pushes to, and no variable, input or setting changes
+  # it: moving the force-push goes through a pull request (docs/release.md).
+  RELEASE_TARGET: ${{ github.repository }}#release
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+      - name: the tag is a SemVer version
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: go run ./tools/releasetree -tag "$TAG" >> "$GITHUB_OUTPUT"
+      - name: the commit of the tag is on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error::the commit $commit of the tag $TAG is not on main"
+            exit 1
+          fi
+      - name: no GitHub Release exists for this version
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName 2>&1); then
+            echo "::error::a GitHub Release for $TAG already exists; nothing is built"
+            exit 1
+          elif [[ "$out" != *"release not found"* ]]; then
+            echo "::error::could not check for a GitHub Release: $out"
+            exit 1
+          fi
+      - name: the Go release
+        run: go version | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: build the six executables
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: go run ./tools/releasebuild -out "$RUNNER_TEMP/dist/bins" -version "$VERSION"
+      - name: build the release tree and the seven archives
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          go run ./tools/releasetree -out "$RUNNER_TEMP/dist/tree" -version "$VERSION" \
+            -binaries "$RUNNER_TEMP/dist/bins" -archives "$RUNNER_TEMP/dist/archives"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-archives
+          path: ${{ runner.temp }}/dist/archives/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-executables
+          path: ${{ runner.temp }}/dist/bins/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.build.outputs.version }}
+      PRERELEASE: ${{ needs.build.outputs.prerelease }}
+    steps:
+      - name: no GitHub Release exists for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName 2>&1); then
+            echo "::error::a GitHub Release for $TAG already exists; nothing is written"
+            exit 1
+          elif [[ "$out" != *"release not found"* ]]; then
+            echo "::error::could not check for a GitHub Release: $out"
+            exit 1
+          fi
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-archives
+          path: dist/archives
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-executables
+          path: dist/bins
+      - name: the archives are the ones that were built
+        run: |
+          cd dist/archives
+          test "$(find . -type f | wc -l)" -eq 8
+          sha256sum --check --strict SHA256SUMS
+      - name: name the executables by system
+        run: |
+          mkdir dist/executables
+          for dir in dist/bins/*/; do
+            system=$(basename "$dir")
+            for exe in "$dir"agent-code-review*; do
+              ext=""
+              case "$exe" in *.exe) ext=".exe" ;; esac
+              cp "$exe" "dist/executables/agent-code-review_${VERSION}_${system}${ext}"
+            done
+          done
+          test "$(find dist/executables -type f | wc -l)" -eq 6
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/archives/*
+            dist/executables/*
+      - name: write the release branch
+        env:
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          target="$RELEASE_TARGET"
+          repo="${target%%#*}"
+          branch="${target#*#}"
+          if ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || ! [[ "$branch" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || [ "$branch" = main ]; then
+            echo "::error::RELEASE_TARGET must be <owner>/<repo>#<branch> and the branch must not be main"
+            exit 1
+          fi
+          unpacked="$RUNNER_TEMP/unpacked"
+          mkdir "$unpacked"
+          unzip -q "dist/archives/agent-code-review-plugin_${VERSION}.zip" -d "$unpacked"
+          work="$unpacked/agent-code-review-plugin_${VERSION}"
+          cd "$work"
+          git init --quiet --initial-branch=release
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          executables=$(git ls-files --stage | grep -c '^100755 ' || true)
+          if [ "$executables" -ne 8 ]; then
+            echo "::error::$executables files have mode 100755, want 8: both launchers and the six executables"
+            exit 1
+          fi
+          git commit --quiet --message "release: v${VERSION}"
+          key="$RUNNER_TEMP/deploy-key"
+          install -m 600 /dev/null "$key"
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known-hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known-hosts -o StrictHostKeyChecking=yes"
+          git push "git@github.com:${repo}.git" "+HEAD:refs/heads/${branch}"
+          rm -f "$key"
+      - name: create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/archives/* --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" --generate-notes --verify-tag "${flags[@]}"

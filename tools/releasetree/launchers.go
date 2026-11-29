@@ -24,24 +24,13 @@ type launcher struct {
 
 var launchers = []launcher{
 	{Name: "agent-code-review", Executable: true, Start: "#!/bin/sh\n"},
-	{Name: "agent-code-review.cmd", Start: "@echo off\n", CRLF: true},
+	{Name: "agent-code-review.cmd", Executable: true, Start: "@echo off\n", CRLF: true},
 }
 
 const (
 	launcherSrcDir  = "plugin/bin/"
 	launcherTreeDir = "bin/"
 )
-
-// isExecutable reports whether the file at path of the tree has git mode
-// 100755. Only the shell launcher has.
-func isExecutable(path string) bool {
-	for _, l := range launchers {
-		if l.Executable && path == launcherTreeDir+l.Name {
-			return true
-		}
-	}
-	return false
-}
 
 // gitMode is the git mode of the file at path of the tree.
 func gitMode(path string) string {
