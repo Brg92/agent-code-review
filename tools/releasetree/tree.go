@@ -220,6 +220,18 @@ func readAllowlist(src fs.FS) ([]string, error) {
 	return release.ParseAllowlist(string(data)), nil
 }
 
+// checkEmptyDir accepts a directory that does not exist or has nothing in it.
+func checkEmptyDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case err == nil && len(entries) > 0:
+		return fmt.Errorf("%s is not empty", dir)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return nil
+}
+
 // writeTree writes the files below dir, which must not exist or be empty.
 // Files are written in path order, with the same modes everywhere: 0644, and
 // 0755 for the executable ones.
@@ -229,11 +241,7 @@ func writeTree(dir string, files map[string][]byte) error {
 			return fmt.Errorf("%q is not a clean relative path", p)
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	switch {
-	case err == nil && len(entries) > 0:
-		return fmt.Errorf("%s is not empty", dir)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
+	if err := checkEmptyDir(dir); err != nil {
 		return err
 	}
 	for _, p := range sortedKeys(files) {
