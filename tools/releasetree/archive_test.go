@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -40,7 +44,7 @@ func TestArchiveNames(t *testing.T) {
 		"agent-code-review_0.9.0-beta.1_darwin_arm64.tar.gz",
 		"agent-code-review_0.9.0-beta.1_windows_amd64.zip",
 		"agent-code-review_0.9.0-beta.1_windows_arm64.zip",
-		"agent-code-review_0.9.0-beta.1_plugin.tar.gz",
+		"agent-code-review-plugin_0.9.0-beta.1.zip",
 	}
 	if got := archiveNames(archives); !slices.Equal(got, want) {
 		t.Errorf("archives = %v\nwant       %v", got, want)
@@ -223,5 +227,103 @@ func TestSHA256Sums(t *testing.T) {
 func TestArchiveTimeIsFixed(t *testing.T) {
 	if want := time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC); !archiveTime.Equal(want) {
 		t.Errorf("archiveTime = %v, want %v", archiveTime, want)
+	}
+}
+
+// extractGo unpacks a zip the way an extractor that honours the stored mode
+// does, and returns the folder holding the files, without the top folder.
+func extractGo(t *testing.T, a archive) string {
+	t.Helper()
+	entries, err := readArchive(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, e := range entries {
+		_, rest, _ := strings.Cut(e.Name, "/")
+		full := filepath.Join(dir, filepath.FromSlash(rest))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, e.Data, os.FileMode(e.Mode)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(full, os.FileMode(e.Mode)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// extractUnzip unpacks it with unzip, which the release workflow uses.
+func extractUnzip(t *testing.T, a archive) string {
+	t.Helper()
+	zipFile := filepath.Join(t.TempDir(), a.Name)
+	if err := os.WriteFile(zipFile, a.Data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("unzip", "-q", zipFile, "-d", dir).CombinedOutput(); err != nil {
+		t.Fatalf("unzip: %v\n%s", err, out)
+	}
+	top, err := os.ReadDir(dir)
+	if err != nil || len(top) != 1 {
+		t.Fatalf("unzip wrote %v, %v, want one folder", top, err)
+	}
+	return filepath.Join(dir, top[0].Name())
+}
+
+// The release commit is built from the plugin archive: after the archive is
+// unpacked, git must see 100755 on both launchers and the six executables and
+// 100644 on everything else.
+func TestPluginArchiveKeepsTheModesThroughGit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no executable bit")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	files, archives := buildArchivesReal(t)
+	plugin := archives[len(archives)-1]
+	if !strings.HasSuffix(plugin.Name, ".zip") {
+		t.Fatalf("the plugin archive is %s, want a zip", plugin.Name)
+	}
+	extractors := map[string]func(*testing.T, archive) string{"entries": extractGo}
+	if _, err := exec.LookPath("unzip"); err == nil {
+		extractors["unzip"] = extractUnzip
+	}
+	for name, extract := range extractors {
+		t.Run(name, func(t *testing.T) {
+			dir := extract(t, plugin)
+			for _, args := range [][]string{{"init", "--quiet"}, {"add", "--all"}} {
+				if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			out, err := exec.Command("git", "-C", dir, "ls-files", "--stage").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				meta, path, _ := strings.Cut(line, "\t")
+				got[path] = strings.Fields(meta)[0]
+			}
+			if len(got) != len(files) {
+				t.Errorf("git sees %d files, the tree has %d", len(got), len(files))
+			}
+			var exec755 int
+			for p := range files {
+				if got[p] != gitMode(p) {
+					t.Errorf("%s: git mode %s, want %s", p, got[p], gitMode(p))
+				}
+				if got[p] == "100755" {
+					exec755++
+				}
+			}
+			if exec755 != 8 {
+				t.Errorf("%d files at 100755, want 8: both launchers and the six executables", exec755)
+			}
+		})
 	}
 }

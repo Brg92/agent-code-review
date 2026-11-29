@@ -39,13 +39,16 @@ func platformBase(version string, t target) string {
 	return exeBase + "_" + version + "_" + t.OS + "_" + t.Arch
 }
 
-func pluginBase(version string) string { return exeBase + "_" + version + "_plugin" }
+func pluginBase(version string) string { return exeBase + "-plugin_" + version }
 
 // buildArchives returns the seven archives of a release, in the order of the
 // targets and the plugin last: one per system with the executable, the packs,
 // the schemas, the licence and the README, laid out as docs/runtime-layout.md
-// describes for a release archive, and one of the whole release tree.
-// Unix systems get tar.gz, Windows zip. Equal inputs give equal bytes.
+// describes for a release archive, and one zip of the whole release tree,
+// agent-code-review-plugin_<version>.zip, from which the release branch is
+// built. Linux and macOS get tar.gz, Windows zip. Every entry keeps an explicit
+// mode, 0755 for the executables and both launchers. Equal inputs give equal
+// bytes.
 func buildArchives(files map[string][]byte, version string) ([]archive, error) {
 	if _, err := releaseVersion(version); err != nil {
 		return nil, err
@@ -73,7 +76,7 @@ func buildArchives(files map[string][]byte, version string) ([]archive, error) {
 	for _, p := range sortedKeys(files) {
 		items = append(items, item{Path: p, Data: files[p], Exec: isExecutable(p)})
 	}
-	a, err := writeArchive(pluginBase(version), false, items)
+	a, err := writeArchive(pluginBase(version), true, items)
 	if err != nil {
 		return nil, err
 	}
