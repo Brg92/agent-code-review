@@ -221,3 +221,29 @@ func TestRunArchivesUsageAndFailures(t *testing.T) {
 		t.Errorf("archives into a directory with files: exit %d, stderr %q, want 1 and a refusal", code, stderr)
 	}
 }
+
+func TestRunTagPrintsTheVersionOfATag(t *testing.T) {
+	tests := []struct {
+		tag, want string
+	}{
+		{"v1.0.0", "version=1.0.0\nprerelease=false\n"},
+		{"v0.9.0-beta.1", "version=0.9.0-beta.1\nprerelease=true\n"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := runTool(t, "-tag", tt.tag)
+		if code != 0 || stdout != tt.want || stderr != "" {
+			t.Errorf("-tag %s: exit %d, stdout %q, stderr %q; want 0, %q", tt.tag, code, stdout, stderr, tt.want)
+		}
+	}
+	for _, args := range [][]string{
+		{"-tag", "1.0.0"},
+		{"-tag", "v1"},
+		{"-tag", "v1.0.0+build"},
+		{"-tag", "v1.0.0", "-out", "x"},
+		{"-tag", "v1.0.0", "extra"},
+	} {
+		if code, stdout, stderr := runTool(t, args...); code != 2 || stdout != "" || stderr == "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2, nothing on stdout and a message", args, code, stdout, stderr)
+		}
+	}
+}

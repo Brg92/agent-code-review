@@ -7,6 +7,7 @@
 //
 // Usage:
 //
+//	go run ./tools/releasetree -tag v<semver>
 //	go run ./tools/releasetree -out <dir> [-src <repository>] [-version <semver>] [-digest <file>] [-modes <file>] [-binaries <dir> [-archives <dir>]]
 //
 // <dir> must not exist or be empty. The version defaults to 0.0.0-dev. The
@@ -27,6 +28,9 @@
 // without build metadata). The archives are the same, byte for byte, for the
 // same inputs and the same Go release.
 //
+// -tag v<semver> alone checks a release tag and prints "version=<semver>" and
+// "prerelease=<true|false>", one per line, for the release workflow.
+//
 // Exit codes: 0 the tree was written, 1 it could not be built or written,
 // 2 usage error.
 package main
@@ -40,7 +44,7 @@ import (
 	"path/filepath"
 )
 
-const usage = "usage: releasetree -out <dir> [-src <repository>] [-version <semver>] [-digest <file>] [-modes <file>] [-binaries <dir> [-archives <dir>]]\n"
+const usage = "usage: releasetree -tag v<semver>\n       releasetree -out <dir> [-src <repository>] [-version <semver>] [-digest <file>] [-modes <file>] [-binaries <dir> [-archives <dir>]]\n"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -54,6 +58,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	version := fl.String("version", "0.0.0-dev", "SemVer string put in every manifest")
 	digest := fl.String("digest", "", "file to write the SHA-256 of the tree to, as one line")
 	modes := fl.String("modes", "", "file to write the git mode and path of every file to, one per line")
+	tag := fl.String("tag", "", "print the version of a release tag, v<semver>, and whether it is a pre-release, as lines of $GITHUB_OUTPUT; nothing else is done")
 	binaries := fl.String("binaries", "", "directory with the executables, <os>-<arch>/agent-code-review[.exe], to put in the tree")
 	archives := fl.String("archives", "", "directory to write the seven archives and SHA256SUMS to; needs -binaries")
 	if err := fl.Parse(args); err != nil {
@@ -61,6 +66,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return 2
+	}
+	if *tag != "" {
+		return runTag(*tag, *out != "" || fl.NArg() > 0, stdout, stderr)
 	}
 	if *out == "" || fl.NArg() > 0 {
 		fmt.Fprint(stderr, usage)
@@ -152,4 +160,21 @@ func writeArchives(stdout io.Writer, dir string, files map[string][]byte, versio
 		fmt.Fprintf(stdout, "archive %s %d bytes\n", a.Name, len(a.Data))
 	}
 	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sha256sums(built)), 0o644)
+}
+
+// runTag checks a release tag and prints what the release workflow needs from
+// it. It takes no other option.
+func runTag(tag string, others bool, stdout, stderr io.Writer) int {
+	if others {
+		fmt.Fprint(stderr, "releasetree: -tag takes no other option\n")
+		return 2
+	}
+	v, err := tagVersion(tag)
+	if err != nil {
+		fmt.Fprintf(stderr, "releasetree: %v\n", err)
+		return 2
+	}
+	pre, _ := releaseVersion(v) // tagVersion has checked it
+	fmt.Fprintf(stdout, "version=%s\nprerelease=%t\n", v, pre)
+	return 0
 }
