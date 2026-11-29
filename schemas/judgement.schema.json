@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/judgement.schema.json",
+  "title": "Judgement",
+  "description": "What the agent concludes about one change request. The agent writes it into the work directory; the CLI validates it before finalizing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "cr",
+    "headSha",
+    "findings",
+    "preExisting"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "cr": {
+      "description": "Change request that was judged.",
+      "$ref": "#/$defs/crKey"
+    },
+    "headSha": {
+      "description": "Head commit the judgement refers to; it must match the work package.",
+      "$ref": "#/$defs/sha"
+    },
+    "summary": {
+      "description": "Optional overall remarks in Markdown, shown in the report.",
+      "type": "string"
+    },
+    "findings": {
+      "description": "Problems the change introduces or exposes.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "preExisting": {
+      "description": "Defects that already exist on the target branch. They are reported apart and change the verdict only when they are a crash.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "signals": {
+      "description": "Decisions on the signals of the work package, by id. Every signal that needs judgement must be decided; a signal that does not becomes a finding unless it is dismissed here. Absent means no decisions.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signalDecision"
+      }
+    },
+    "questions": {
+      "description": "Questions for the author that the agent could not settle from the code. They appear in the report and are never published.",
+      "type": "array",
+      "items": {
+        "description": "One question, optionally tied to a line.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "path": {
+            "description": "File the question is about.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "line": {
+            "description": "Line the question is about, at the head commit.",
+            "$ref": "#/$defs/line"
+          },
+          "text": {
+            "description": "The question, in Markdown, of at most 500 characters.",
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "notes": {
+      "description": "Short remarks for the report, at most three.",
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "description": "One remark of at most 200 characters.",
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 200
+      }
+    },
+    "notVerified": {
+      "description": "What the agent could not check, for example a behaviour that depends on code outside the change request.",
+      "type": "array",
+      "items": {
+        "description": "One thing that was not checked.",
+        "type": "string",
+        "pattern": "\\S"
+      }
+    }
+  },
+  "$defs": {
+    "crKey": {
+      "description": "Change request key: <forge>:<host>/<project>#<number>, for example github:github.com/acr-plugin-sandbox/core-lib#3.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+#[1-9][0-9]*$"
+    },
+    "finding": {
+      "description": "A problem in one place of the code, as judged by the agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "severity",
+        "path",
+        "side",
+        "line",
+        "title",
+        "why",
+        "fix",
+        "references"
+      ],
+      "properties": {
+        "rule": {
+          "description": "Rule the finding applies.",
+          "$ref": "#/$defs/ruleId"
+        },
+        "severity": {
+          "description": "How serious the finding is.",
+          "$ref": "#/$defs/severity"
+        },
+        "path": {
+          "description": "File path in the change request; for a removed file, its old path.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "side": {
+          "description": "Diff side that line and startLine refer to.",
+          "$ref": "#/$defs/side"
+        },
+        "line": {
+          "description": "Last line of the finding.",
+          "$ref": "#/$defs/line"
+        },
+        "startLine": {
+          "description": "First line of a finding that spans several lines; absent for a single line.",
+          "$ref": "#/$defs/line"
+        },
+        "title": {
+          "description": "What is wrong, in one line of at most 120 characters.",
+          "type": "string",
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+          "maxLength": 120
+        },
+        "why": {
+          "description": "The consequence: what goes wrong if the code ships as it is, in Markdown, of at most 1000 characters.",
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 1000
+        },
+        "fix": {
+          "description": "The smallest safe correction, in Markdown, of at most 1000 characters. A finding without a fix is not a finding.",
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 1000
+        },
+        "suggestion": {
+          "description": "Replacement text for the lines from startLine (or line) to line, without a trailing newline, of at most 50 lines.",
+          "type": "string",
+          "pattern": "^(?:[^\\n]*\\n){0,49}[^\\n]*$"
+        },
+        "references": {
+          "description": "Other places the finding relies on.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference"
+          }
+        },
+        "crash": {
+          "description": "True when the defect makes the app crash. Meaningful only in preExisting: an existing defect that crashes the app makes the change request BLOCKED. On findings of the change request it is rejected later by the judgement validation.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "line": {
+      "description": "Line number, starting at 1, in the file version of the chosen side.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "projectKey": {
+      "description": "Project key: <forge>:<host>/<project>, for example github:github.com/acr-plugin-sandbox/sample-app.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+$"
+    },
+    "reference": {
+      "description": "Another place in the code that a finding relies on, possibly in another project.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "ref",
+        "path",
+        "line"
+      ],
+      "properties": {
+        "project": {
+          "description": "Project that holds the code.",
+          "$ref": "#/$defs/projectKey"
+        },
+        "ref": {
+          "description": "Branch, tag or commit SHA the line refers to.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "path": {
+          "description": "File path within the project.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "line": {
+          "description": "Line in that file.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "relativePath": {
+      "description": "Relative path with forward slashes, without empty, '.' or '..' segments.",
+      "type": "string",
+      "pattern": "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*)(?:/(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*))*$"
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    },
+    "severity": {
+      "description": "Severity of a finding, from the most to the least serious.",
+      "enum": [
+        "BLOCKER",
+        "MAJOR",
+        "MINOR",
+        "INFO"
+      ]
+    },
+    "sha": {
+      "description": "Full commit SHA, 40 lowercase hexadecimal characters.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "side": {
+      "description": "Side of the diff: LEFT is the target branch version, RIGHT the change request version.",
+      "enum": [
+        "LEFT",
+        "RIGHT"
+      ]
+    },
+    "signalDecision": {
+      "description": "What the agent decides about one signal. A dismissed signal needs a reason and is listed in the report under the signals dismissed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "decision"
+      ],
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "dismiss"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "severity": false,
+          "crash": false
+        }
+      },
+      "properties": {
+        "id": {
+          "description": "Id of the signal in the work package.",
+          "type": "string",
+          "pattern": "^s[1-9][0-9]*$"
+        },
+        "decision": {
+          "description": "confirm makes the signal a finding; dismiss drops it.",
+          "enum": [
+            "confirm",
+            "dismiss"
+          ]
+        },
+        "severity": {
+          "description": "Severity of the confirmed finding: required when the rule needs judgement. Otherwise it may only repeat the rule's severity, or be BLOCKER for a pre-existing crash.",
+          "$ref": "#/$defs/severity"
+        },
+        "crash": {
+          "description": "True when a confirmed pre-existing signal makes the app crash; only with severity BLOCKER, checked by the judgement validation.",
+          "type": "boolean",
+          "default": false
+        },
+        "reason": {
+          "description": "Why the signal is dismissed, or a remark on a confirmed one.",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    }
+  }
+}

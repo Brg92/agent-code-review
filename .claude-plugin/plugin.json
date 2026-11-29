@@ -1,0 +1,18 @@
+{
+  "agents": [
+    "./agents/code-reviewer.md"
+  ],
+  "author": {
+    "name": "Brg92"
+  },
+  "description": "Reviews a pull request and the changes it lists under Related Changes, each with the criteria of its own repository. Writes to the platform only on request.",
+  "homepage": "https://github.com/Brg92/agent-code-review",
+  "keywords": [
+    "code-review",
+    "pull-request"
+  ],
+  "license": "Apache-2.0",
+  "name": "agent-code-review",
+  "repository": "https://github.com/Brg92/agent-code-review",
+  "version": "0.9.0-beta.1"
+}

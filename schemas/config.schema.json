@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/config.schema.json",
+  "title": "Repository configuration",
+  "description": "The overlay file .agent-code-review/config.json of a reviewed repository. It is always read from the target branch; a copy changed in the change request is ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "profile": {
+      "description": "Kind of repository. When absent, it is detected from the files.",
+      "$ref": "#/$defs/profile"
+    },
+    "packs": {
+      "description": "Stack packs to use. When absent, they are detected from the files.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/packId"
+      }
+    },
+    "variants": {
+      "description": "Build variants or flavors, for example free and paid.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][A-Za-z0-9]*$"
+      }
+    },
+    "dimensions": {
+      "description": "Values of the dimensions of the stack packs, for example the UI toolkit. A value set here wins over detection from the files.",
+      "type": "object",
+      "additionalProperties": {
+        "description": "Value of the dimension named by the key.",
+        "$ref": "#/$defs/dimensionId"
+      }
+    },
+    "disabledRules": {
+      "description": "Repository rules, from criteria.md, that are not applied. Pack and core rules always apply: naming one is ignored and reported.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ruleId"
+      }
+    },
+    "ruleOptions": {
+      "description": "Values for the options a rule declares, by rule id, for example {\"line-too-long\": {\"max\": 120}}. An unknown rule, a parameter the rule does not declare or a value outside its bounds is ignored and reported.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/optionValues"
+      }
+    },
+    "noise": {
+      "description": "Extra globs of changed files that are listed as noise and not reviewed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/glob"
+      }
+    },
+    "sharedLibraries": {
+      "description": "Libraries this repository consumes whose change requests it may depend on, as project keys. The rule dependency-mr-undeclared reads them.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/projectKey"
+      }
+    },
+    "cascade": {
+      "description": "Limits of the Related Changes cascade. They apply when the review starts from a change request of this repository; the root change request's repository sets the limits for the whole cascade.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDepth": {
+          "description": "Deepest level of Related Changes that is reviewed; the root is level 0. The default is 3.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxChangeRequests": {
+          "description": "Most change requests reviewed in one cascade, the root included, counted in discovery order. The default is 10.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dimensionId": {
+      "description": "Identifier of a dimension or of one of its values: lowercase words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "glob": {
+      "description": "Path glob with forward slashes: '*' matches within a segment, '**' matches any number of segments.",
+      "type": "string",
+      "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$"
+    },
+    "optionValues": {
+      "description": "Values for the options of one rule, by parameter name.",
+      "type": "object",
+      "additionalProperties": {
+        "description": "Value of the parameter named by the key; it must lie within the bounds the rule declares.",
+        "type": "integer"
+      }
+    },
+    "packId": {
+      "description": "Stack pack identifier, for example android or kotlin-multiplatform. The ids core and repository are reserved for the core and repository rules and cannot name a pack.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "profile": {
+      "description": "Kind of repository, which selects the default criteria.",
+      "enum": [
+        "app",
+        "library"
+      ]
+    },
+    "projectKey": {
+      "description": "Project key: <forge>:<host>/<project>, for example github:github.com/acr-plugin-sandbox/sample-app.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+$"
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    }
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "pack": "kotlin-multiplatform",
+  "defaults": {
+    "files": {
+      "exclude": [
+        "**/*.kts"
+      ],
+      "tests": "skip"
+    }
+  },
+  "rules": [
+    {
+      "id": "kmp-jvm-api-in-common",
+      "title": "JVM or Android API in common code",
+      "severity": "MAJOR",
+      "description": "Common code is compiled for every target, so a reference to `java.`, `javax.` or `android.` (an import included) does not compile for iOS. Use a Kotlin standard or multiplatform library, or declare it with `expect`/`actual`.",
+      "why": "Common code that references `java.`, `javax.` or `android.` does not compile for iOS and the other non-JVM targets.",
+      "fix": "Use a Kotlin standard or multiplatform library, or move the call behind an `expect`/`actual` declaration.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "multiplatform",
+        "portability"
+      ],
+      "group": "Kotlin Multiplatform",
+      "when": {
+        "platform": [
+          "common"
+        ]
+      },
+      "match": {
+        "patterns": [
+          {
+            "tokens": [
+              {
+                "kind": "identifier",
+                "oneOf": [
+                  "java",
+                  "javax",
+                  "android"
+                ]
+              },
+              {
+                "kind": "punct",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "kmp-missing-throws",
+      "title": "Public common function that can throw without @Throws",
+      "severity": "MAJOR",
+      "needsJudgement": true,
+      "description": "A public function in common code can throw but has no `@Throws`: Swift cannot catch the exception and the app crashes. It is a BLOCKER when the function is called from Swift.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "multiplatform",
+        "swift",
+        "errors"
+      ],
+      "group": "Kotlin Multiplatform",
+      "when": {
+        "platform": [
+          "common"
+        ]
+      }
+    },
+    {
+      "id": "kmp-swift-unfriendly-api",
+      "title": "Common API hard to use from Swift",
+      "severity": "MINOR",
+      "needsJudgement": true,
+      "description": "A public API in common code that Swift consumes awkwardly: `suspend` functions and `Flow` without a wrapper, default arguments, sealed interfaces, variance or value classes. Expose a Swift-friendly shape for what the iOS app calls.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "multiplatform",
+        "swift",
+        "api"
+      ],
+      "group": "Kotlin Multiplatform",
+      "when": {
+        "platform": [
+          "common"
+        ]
+      }
+    },
+    {
+      "id": "kmp-expect-without-actual",
+      "title": "expect declaration without an actual",
+      "severity": "BLOCKER",
+      "needsJudgement": true,
+      "description": "An `expect` declaration needs an `actual` in every target source set, or the module does not compile for that target. An `expect` declaration added or changed under `src/commonMain` is a candidate when a platform source set of its module has files and no `actual` with the same package, name and kind, neither in the change request nor on the target branch. The platforms are `androidMain`, `jvmMain` and iOS: `iosMain` holds the iOS `actual` when it has files; without it, each of `iosArm64Main`, `iosX64Main` and `iosSimulatorArm64Main` that has files needs its own. Judge whether the `actual` lives in another source set of a custom hierarchy.",
+      "why": "The module does not compile for the target that has no `actual`, so its build fails.",
+      "fix": "Add the matching `actual` declaration to the platform source set, or to `iosMain` for every iOS target.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "multiplatform",
+        "source-sets"
+      ],
+      "group": "Kotlin Multiplatform",
+      "match": {
+        "scope": "change-request",
+        "detector": "expect-actual",
+        "expectKeyword": "expect",
+        "actualKeyword": "actual",
+        "commonGroup": "commonMain",
+        "groups": [
+          "androidMain",
+          "iosMain",
+          "jvmMain"
+        ],
+        "groupPattern": "src/{group}/",
+        "intermediateGroups": {
+          "iosMain": [
+            "iosArm64Main",
+            "iosX64Main",
+            "iosSimulatorArm64Main"
+          ]
+        }
+      }
+    },
+    {
+      "id": "kmp-source-set-asymmetry",
+      "title": "Behaviour changed in one source set only",
+      "severity": "MAJOR",
+      "needsJudgement": true,
+      "description": "A change in one platform source set without the matching change in the others, so the targets behave differently. A file changed under `androidMain`, `iosMain`, `iosArm64Main`, `iosX64Main`, `iosSimulatorArm64Main` or `jvmMain` whose counterpart in another platform source set (platform suffix such as `.android` stripped) exists and is not changed is a candidate; judge whether the change is deliberately platform-specific.",
+      "why": "The targets now behave differently: the same call does one thing on one platform and another on the others.",
+      "fix": "Make the matching change in the other platform source sets, or state why the behaviour is meant to differ.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "multiplatform",
+        "source-sets"
+      ],
+      "group": "Kotlin Multiplatform",
+      "match": {
+        "scope": "change-request",
+        "detector": "counterpart",
+        "groups": [
+          "androidMain",
+          "iosMain",
+          "iosArm64Main",
+          "iosX64Main",
+          "iosSimulatorArm64Main",
+          "jvmMain"
+        ],
+        "groupPattern": "src/{group}/",
+        "stripSuffixes": [
+          ".android",
+          ".ios",
+          ".jvm"
+        ]
+      }
+    },
+    {
+      "id": "kmp-missing-tests",
+      "title": "Missing unit tests of shared code",
+      "severity": "MAJOR",
+      "description": "Unit tests for every repository, use case, mapper or helper added or changed in the shared code. It is checked on the whole change request, not on one file: a source under `src/commonMain` named with one of the suffixes needs a test named `<Name>Test` in the change request or under `src/commonTest`, `src/androidUnitTest` or `src/iosTest` of its module. Dismiss the signal when the component has no logic to test.",
+      "why": "The shared component has no unit test, so regressions in its logic cannot be detected on any target before release.",
+      "fix": "Add a unit test for the component under the module's `src/commonTest`, or under a platform test source set when it needs one.",
+      "languages": [
+        "kotlin"
+      ],
+      "tags": [
+        "tests",
+        "multiplatform"
+      ],
+      "group": "Tests",
+      "match": {
+        "scope": "change-request",
+        "detector": "missing-test",
+        "sources": [
+          "**/src/commonMain/**/*.kt"
+        ],
+        "nameSuffixes": [
+          "ViewModel",
+          "Repository",
+          "UseCase",
+          "Mapper",
+          "Manager",
+          "Helper",
+          "Utils",
+          "Storage",
+          "DataSource"
+        ],
+        "moduleSeparator": "src/commonMain/",
+        "testRoots": [
+          "src/commonTest",
+          "src/androidUnitTest",
+          "src/iosTest"
+        ],
+        "testName": "{name}Test",
+        "testExtensions": [
+          ".kt"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/repo-criteria.schema.json",
+  "title": "Resolved repository criteria",
+  "description": "Criteria of one repository after the CLI has read its overlay, its legacy files or its defaults from the target branch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project",
+    "ref",
+    "source",
+    "profile",
+    "packs",
+    "variants",
+    "dimensions",
+    "disabledRules",
+    "ruleOptions",
+    "rules",
+    "noise",
+    "publicApi",
+    "consumers",
+    "cascade",
+    "files",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "project": {
+      "description": "Repository the criteria belong to.",
+      "$ref": "#/$defs/projectKey"
+    },
+    "ref": {
+      "description": "Target branch the criteria were read from.",
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "source": {
+      "description": "Where the criteria come from.",
+      "$ref": "#/$defs/criteriaSource"
+    },
+    "profile": {
+      "description": "Profile in use.",
+      "$ref": "#/$defs/profile"
+    },
+    "packs": {
+      "description": "Stack packs in use.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/packId"
+      }
+    },
+    "variants": {
+      "description": "Build variants or flavors.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][A-Za-z0-9]*$"
+      }
+    },
+    "dimensions": {
+      "description": "Dimension values the repository sets, by dimension id; detection decides the others.",
+      "type": "object",
+      "additionalProperties": {
+        "description": "Value of the dimension named by the key.",
+        "$ref": "#/$defs/dimensionId"
+      }
+    },
+    "disabledRules": {
+      "description": "Repository rules that are not applied.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ruleId"
+      }
+    },
+    "ruleOptions": {
+      "description": "Option values of rules that were applied, by rule id; the ignored ones are in notes.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/optionValues"
+      }
+    },
+    "rules": {
+      "description": "Rules the repository defines in its criteria files, in file order, without the ignored ones.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/repositoryRule"
+      }
+    },
+    "noise": {
+      "description": "Globs of changed files listed as noise, from the packs and the repository.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/glob"
+      }
+    },
+    "publicApi": {
+      "description": "Globs of files that are public API, whose removals are checked against the consumers.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/glob"
+      }
+    },
+    "consumers": {
+      "description": "Repositories that use this one's public API.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/projectKey"
+      }
+    },
+    "sharedLibraries": {
+      "description": "Libraries this repository consumes whose change requests it may depend on; the rule dependency-mr-undeclared reads them. Absent: none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/projectKey"
+      }
+    },
+    "cascade": {
+      "description": "Cascade limits the repository sets; an absent field takes its default. They are used only when the review starts from this repository.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDepth": {
+          "description": "Deepest level of Related Changes that is reviewed; the root is level 0. The default is 3.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxChangeRequests": {
+          "description": "Most change requests reviewed in one cascade, the root included, counted in discovery order. The default is 10.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "files": {
+      "description": "Criteria files that were read, relative to the repository root.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relativePath"
+      }
+    },
+    "notes": {
+      "description": "Notes for the summary, for example that legacy criteria are in use.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    }
+  },
+  "$defs": {
+    "criteriaSource": {
+      "description": "Where the criteria come from: overlay is .agent-code-review/, legacy is .github/skills and .github/mr-review.json, default is the packs alone.",
+      "enum": [
+        "overlay",
+        "legacy",
+        "default"
+      ]
+    },
+    "dimensionId": {
+      "description": "Identifier of a dimension or of one of its values: lowercase words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "glob": {
+      "description": "Path glob with forward slashes: '*' matches within a segment, '**' matches any number of segments.",
+      "type": "string",
+      "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$"
+    },
+    "optionValues": {
+      "description": "Values for the options of one rule, by parameter name.",
+      "type": "object",
+      "additionalProperties": {
+        "description": "Value of the parameter named by the key; it must lie within the bounds the rule declares.",
+        "type": "integer"
+      }
+    },
+    "packId": {
+      "description": "Stack pack identifier, for example android or kotlin-multiplatform. The ids core and repository are reserved for the core and repository rules and cannot name a pack.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "profile": {
+      "description": "Kind of repository, which selects the default criteria.",
+      "enum": [
+        "app",
+        "library"
+      ]
+    },
+    "projectKey": {
+      "description": "Project key: <forge>:<host>/<project>, for example github:github.com/acr-plugin-sandbox/sample-app.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+$"
+    },
+    "relativePath": {
+      "description": "Relative path with forward slashes, without empty, '.' or '..' segments.",
+      "type": "string",
+      "pattern": "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*)(?:/(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*))*$"
+    },
+    "repositoryRule": {
+      "description": "A rule of the repository: a list item of the form - `<id>` — **<SEVERITY>**. <text> in a criteria file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "severity",
+        "text",
+        "file",
+        "line"
+      ],
+      "properties": {
+        "id": {
+          "description": "Rule identifier: lowercase words joined by hyphens.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "source": {
+          "description": "Always repository: the rule comes from the repository, not from a pack.",
+          "const": "repository"
+        },
+        "severity": {
+          "description": "Severity of the rule; repository rules have no INFO.",
+          "enum": [
+            "BLOCKER",
+            "MAJOR",
+            "MINOR"
+          ]
+        },
+        "text": {
+          "description": "What the rule says, after its severity, in Markdown.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "file": {
+          "description": "Criteria file the rule is written in.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "line": {
+          "description": "1-based line of the rule's list item.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    }
+  }
+}

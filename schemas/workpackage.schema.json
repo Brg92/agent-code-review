@@ -1,0 +1,840 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/workpackage.schema.json",
+  "title": "Work package",
+  "description": "Everything the agent needs to judge one change request, as handed out by the next command: the rules that apply, the checklist, the criteria, the changed files with their code, and the signals. The next command may serve it in parts; the work package itself is one document. The judgement path and related work packages are relative to the run's work directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "runId",
+    "cr",
+    "url",
+    "title",
+    "description",
+    "headSha",
+    "baseSha",
+    "baseRef",
+    "criteria",
+    "ci",
+    "rules",
+    "checklist",
+    "files",
+    "signals",
+    "notVerified",
+    "relatedChanges",
+    "cascade",
+    "parts",
+    "judgementPath"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "runId": {
+      "description": "Run the work package belongs to.",
+      "$ref": "#/$defs/runId"
+    },
+    "cr": {
+      "description": "Change request to judge.",
+      "$ref": "#/$defs/crKey"
+    },
+    "url": {
+      "description": "Web address of the change request.",
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "title": {
+      "description": "Title of the change request.",
+      "type": "string"
+    },
+    "description": {
+      "description": "Description of the change request, in Markdown.",
+      "type": "string"
+    },
+    "headSha": {
+      "description": "Head commit to judge; the judgement must repeat it.",
+      "$ref": "#/$defs/sha"
+    },
+    "baseSha": {
+      "description": "Target branch commit the diff is computed against.",
+      "$ref": "#/$defs/sha"
+    },
+    "baseRef": {
+      "description": "Target branch, where the criteria are read from.",
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "criteria": {
+      "description": "Criteria to judge with.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "profile",
+        "profileReason",
+        "packs",
+        "dimensions",
+        "files",
+        "ignored",
+        "notes"
+      ],
+      "properties": {
+        "source": {
+          "description": "Where the criteria come from.",
+          "$ref": "#/$defs/criteriaSource"
+        },
+        "profile": {
+          "description": "Profile in use.",
+          "$ref": "#/$defs/profile"
+        },
+        "profileReason": {
+          "description": "Why the profile was chosen, in a few words, for example set in .agent-code-review/config.json.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "packs": {
+          "description": "Stack packs in use.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/packId"
+          }
+        },
+        "dimensions": {
+          "description": "Repository dimensions of the packs in use, by dimension id (lowercase words joined by hyphens), with the value chosen and why. File dimensions, such as platform, vary per file and are not listed.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "The value of one dimension and why it was chosen.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "reason"
+            ],
+            "properties": {
+              "value": {
+                "description": "Value of the dimension.",
+                "$ref": "#/$defs/dimensionId"
+              },
+              "reason": {
+                "description": "Why the value was chosen, in a few words.",
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        "files": {
+          "description": "Criteria files read on the target branch, relative to the repository root, in the order they were read.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          }
+        },
+        "ignored": {
+          "description": "Parts of the repository criteria that are not applied, each with the reason, for the Repository criteria ignored section of the report.",
+          "type": "array",
+          "items": {
+            "description": "One ignored item.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "item",
+              "reason"
+            ],
+            "properties": {
+              "item": {
+                "description": "What is ignored and where, for example `no-double-bang` in disabledRules (.agent-code-review/config.json).",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "reason": {
+                "description": "Why it is ignored.",
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        "notes": {
+          "description": "Notes of reading the criteria, such as criteria edited by the change request that are not applied; empty when there are none. finalize copies them into the findings.",
+          "type": "array",
+          "items": {
+            "description": "One note.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "ci": {
+      "description": "State of the checks on the head commit when the change request was collected. The review reads it once per run; finalize copies it into the findings.",
+      "$ref": "#/$defs/ci"
+    },
+    "rules": {
+      "description": "Rules that apply to the change request: the core rules, then those of each active pack in activation order, then the repository rules, each in catalog order. Conditions on the profile and the repository dimensions are already applied; conditions on file dimensions, such as platform, are checked per file. Disabled repository rules are left out.",
+      "type": "array",
+      "items": {
+        "description": "One rule.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "title",
+          "source",
+          "needsJudgement"
+        ],
+        "properties": {
+          "id": {
+            "description": "Rule identifier to use in findings.",
+            "$ref": "#/$defs/ruleId"
+          },
+          "severity": {
+            "description": "Severity of the rule: of the catalog, or of the repository criteria.",
+            "$ref": "#/$defs/severity"
+          },
+          "title": {
+            "description": "One-line summary of the rule; for a repository rule, its text.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where the rule comes from: core, repository, or the id of the pack that defines it.",
+            "$ref": "#/$defs/packId"
+          },
+          "group": {
+            "description": "Checklist section the rule is listed under; absent when it has none.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "needsJudgement": {
+            "description": "True when the signals of the rule need a decision of the judgement.",
+            "type": "boolean"
+          },
+          "options": {
+            "description": "Resolved values of the overridable parameters of the rule, by name: the catalog value or the one the repository set.",
+            "type": "object",
+            "additionalProperties": {
+              "description": "Value of one parameter.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "checklist": {
+      "description": "Checklist for the agent, generated from the rules: the pack and core rules grouped by their group, then the repository rules in their own section.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sections",
+        "repository"
+      ],
+      "properties": {
+        "sections": {
+          "description": "Sections of pack and core rules, in the order their group first appears in the rules.",
+          "type": "array",
+          "items": {
+            "description": "One section.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rules"
+            ],
+            "properties": {
+              "heading": {
+                "description": "Group of the rules; absent for the rules that have none.",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "rules": {
+                "description": "Ids of the rules of the section, in order.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/ruleId"
+                }
+              }
+            }
+          }
+        },
+        "repository": {
+          "description": "Ids of the repository rules, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ruleId"
+          }
+        }
+      }
+    },
+    "files": {
+      "description": "Changed files, in diff order. Files that are not reviewed are listed here too, without code, and in notVerified.",
+      "type": "array",
+      "items": {
+        "description": "One changed file.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "status",
+          "placement"
+        ],
+        "properties": {
+          "path": {
+            "description": "Path in the change request; for a removed file, its old path.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "previousPath": {
+            "description": "Old path of a renamed or copied file.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "status": {
+            "description": "Kind of change.",
+            "enum": [
+              "added",
+              "removed",
+              "modified",
+              "renamed",
+              "copied"
+            ]
+          },
+          "language": {
+            "description": "Language identifier from the pack that covers the file; absent when no pack covers it.",
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "placement": {
+            "description": "inline when the diff shows lines of the file, so findings can be anchored on them; summary when it shows none, as for a file without a patch or a rename without changes.",
+            "enum": [
+              "inline",
+              "summary"
+            ]
+          },
+          "reason": {
+            "description": "Why a file is placed in the summary, for example patch-unavailable or renamed-without-changes.",
+            "type": "string",
+            "pattern": "^[a-z]+(?:-[a-z]+)*$"
+          },
+          "diff": {
+            "description": "The hunks of the unified diff of the file; absent when the diff shows no lines.",
+            "type": "string",
+            "pattern": "^@@ "
+          },
+          "code": {
+            "description": "Code of the file at the head commit, with line numbers: the whole file when it is short, else regions around the hunks. Absent for a removed file, a file no pack covers, and a file whose diff shows no lines.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "whole",
+              "regions"
+            ],
+            "properties": {
+              "whole": {
+                "description": "True when regions holds the whole file in one region.",
+                "type": "boolean"
+              },
+              "regions": {
+                "description": "Regions of the file, in line order, neither overlapping nor adjacent.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "description": "Consecutive lines of the file.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "start",
+                    "lines"
+                  ],
+                  "properties": {
+                    "start": {
+                      "description": "Line number of the first line.",
+                      "$ref": "#/$defs/line"
+                    },
+                    "lines": {
+                      "description": "The lines, without line endings.",
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "placement": {
+              "const": "summary"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "reason"
+          ]
+        }
+      }
+    },
+    "signals": {
+      "description": "Places in the changed files that the mechanical rules point at, each with a short id. The judgement must decide every signal that needs judgement; the others become findings unless the judgement dismisses them.",
+      "type": "array",
+      "items": {
+        "description": "One signal. Its severity is null exactly when its rule needs judgement.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rule",
+          "severity",
+          "path",
+          "line",
+          "column",
+          "lineText",
+          "origin",
+          "needsJudgement"
+        ],
+        "if": {
+          "properties": {
+            "needsJudgement": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "severity": {
+              "const": null
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "severity": {
+              "$ref": "#/$defs/severity"
+            }
+          }
+        },
+        "properties": {
+          "id": {
+            "description": "Short id the judgement refers to: s1, s2, and so on, unique in the work package.",
+            "type": "string",
+            "pattern": "^s[1-9][0-9]*$"
+          },
+          "rule": {
+            "description": "Rule that points at the place.",
+            "$ref": "#/$defs/ruleId"
+          },
+          "severity": {
+            "description": "Severity of the rule; null when the rule needs judgement, which then decides it.",
+            "enum": [
+              "BLOCKER",
+              "MAJOR",
+              "MINOR",
+              "INFO",
+              null
+            ]
+          },
+          "path": {
+            "description": "File path in the change request.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "side": {
+            "description": "Side of line: RIGHT, the head commit, by default; LEFT, the base, for a place the change request removes, such as a removed declaration.",
+            "enum": [
+              "LEFT",
+              "RIGHT"
+            ]
+          },
+          "line": {
+            "description": "Line on side: at the head commit (RIGHT) unless side says LEFT.",
+            "$ref": "#/$defs/line"
+          },
+          "column": {
+            "description": "Column of the first character, starting at 1.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "lineText": {
+            "description": "Raw text of the line, without its line terminator, in the version side refers to. The brief does not show it: finalize, which has no file contents, fingerprints findings with it.",
+            "type": "string"
+          },
+          "origin": {
+            "description": "mr when the change request adds the line, existing when the line is already on the target branch; existing signals become pre-existing findings.",
+            "enum": [
+              "mr",
+              "existing"
+            ]
+          },
+          "needsJudgement": {
+            "description": "True when the rule cannot decide alone: the judgement confirms the signal with a severity or dismisses it.",
+            "type": "boolean"
+          },
+          "references": {
+            "description": "Other places in the code the signal relies on, possibly in other projects, for example the uses of a removed symbol. A finding made from the signal keeps them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/reference"
+            }
+          }
+        }
+      }
+    },
+    "notVerified": {
+      "description": "Changed files, or parts of them, that the rules could not check, and why.",
+      "type": "array",
+      "items": {
+        "description": "One file that was not reviewed.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "reason"
+        ],
+        "if": {
+          "properties": {
+            "reason": {
+              "enum": [
+                "match-budget-exceeded",
+                "tree-unavailable",
+                "search-unavailable"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "detail"
+          ]
+        },
+        "properties": {
+          "path": {
+            "description": "File path in the change request.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "reason": {
+            "description": "generated: marked as generated; binary: no text diff; patch-unavailable: the platform omitted the diff; noise: matches a noise glob; unsupported-language: no pack covers it; match-budget-exceeded: a rule ran out of matching steps on the file, and detail names the rule; tree-unavailable: a change-request rule could not read the repository tree at head for the file, and detail names the rule; search-unavailable: a change-request rule could not search the code for a symbol of the file, and detail names the rule and the symbol. content-unavailable: the platform did not give the contents of the file, and detail says why; the file is left out of the rules.",
+            "enum": [
+              "generated",
+              "binary",
+              "patch-unavailable",
+              "noise",
+              "unsupported-language",
+              "match-budget-exceeded",
+              "tree-unavailable",
+              "search-unavailable",
+              "content-unavailable"
+            ]
+          },
+          "detail": {
+            "description": "Optional human-readable detail; required for match-budget-exceeded, tree-unavailable and search-unavailable, where it starts with the rule.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "relatedChanges": {
+      "description": "Other change requests reviewed in the same cascade, so that changes made together are not reported as missing.",
+      "type": "array",
+      "items": {
+        "description": "One related change request.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cr",
+          "title"
+        ],
+        "properties": {
+          "cr": {
+            "description": "Key of the related change request.",
+            "$ref": "#/$defs/crKey"
+          },
+          "title": {
+            "description": "Its title.",
+            "type": "string"
+          },
+          "workPackage": {
+            "description": "Its work package, when it is in the same run.",
+            "$ref": "#/$defs/relativePath"
+          }
+        }
+      }
+    },
+    "cascade": {
+      "description": "Where the change request is in the cascade.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ancestors"
+      ],
+      "properties": {
+        "ancestors": {
+          "description": "Change requests above it, from the root down to the one that lists it; empty for the root.",
+          "type": "array",
+          "items": {
+            "description": "One ancestor.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cr",
+              "title"
+            ],
+            "properties": {
+              "cr": {
+                "description": "Key of the ancestor.",
+                "$ref": "#/$defs/crKey"
+              },
+              "title": {
+                "description": "Its title.",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "parts": {
+      "description": "How the work package is served: each part carries whole files within a byte budget, in diff order. Part 1 also carries the header, checklist, criteria, cascade and change-request signals.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "changeRequestSignals",
+        "files"
+      ],
+      "properties": {
+        "total": {
+          "description": "Number of parts.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "changeRequestSignals": {
+          "description": "Ids of the signals of the change-request rules, served in part 1.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^s[1-9][0-9]*$"
+          }
+        },
+        "files": {
+          "description": "Paths of the files of each part, part 1 first; one entry per part.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "The files of one part, in diff order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/relativePath"
+            }
+          }
+        }
+      }
+    },
+    "judgementPath": {
+      "description": "Where the agent writes its judgement.",
+      "$ref": "#/$defs/relativePath"
+    }
+  },
+  "$defs": {
+    "ci": {
+      "description": "State of the checks on the head commit when the change request was collected.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "checks"
+      ],
+      "if": {
+        "properties": {
+          "state": {
+            "const": "unknown"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "checks": {
+            "const": []
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": false
+        }
+      },
+      "properties": {
+        "state": {
+          "description": "failing if any check failed, else pending if any is not completed, passing if all passed, none if the head has no checks, unknown when the checks could not be read. A head whose checks could not be read is never reported as none.",
+          "enum": [
+            "passing",
+            "failing",
+            "pending",
+            "none",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "description": "Why the checks could not be read: forbidden when the platform denied access, error for any other failure. Present if and only if state is unknown.",
+          "enum": [
+            "forbidden",
+            "error"
+          ]
+        },
+        "detail": {
+          "description": "Optional human-readable detail about the state, for example the platform's error message.",
+          "type": "string"
+        },
+        "checks": {
+          "description": "Every check on the head commit; empty when state is none or unknown.",
+          "type": "array",
+          "items": {
+            "description": "One check.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "status",
+              "conclusion"
+            ],
+            "properties": {
+              "name": {
+                "description": "Name of the check.",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "status": {
+                "description": "Progress of the check.",
+                "enum": [
+                  "queued",
+                  "in_progress",
+                  "completed"
+                ]
+              },
+              "conclusion": {
+                "description": "Outcome of a completed check; null while it is not completed.",
+                "enum": [
+                  "success",
+                  "failure",
+                  "neutral",
+                  "cancelled",
+                  "skipped",
+                  "timed_out",
+                  "action_required",
+                  "stale",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "crKey": {
+      "description": "Change request key: <forge>:<host>/<project>#<number>, for example github:github.com/acr-plugin-sandbox/core-lib#3.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+#[1-9][0-9]*$"
+    },
+    "criteriaSource": {
+      "description": "Where the criteria come from: overlay is .agent-code-review/, legacy is .github/skills and .github/mr-review.json, default is the packs alone.",
+      "enum": [
+        "overlay",
+        "legacy",
+        "default"
+      ]
+    },
+    "dimensionId": {
+      "description": "Identifier of a dimension or of one of its values: lowercase words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "line": {
+      "description": "Line number, starting at 1, in the file version of the chosen side.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "packId": {
+      "description": "Stack pack identifier, for example android or kotlin-multiplatform. The ids core and repository are reserved for the core and repository rules and cannot name a pack.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "profile": {
+      "description": "Kind of repository, which selects the default criteria.",
+      "enum": [
+        "app",
+        "library"
+      ]
+    },
+    "projectKey": {
+      "description": "Project key: <forge>:<host>/<project>, for example github:github.com/acr-plugin-sandbox/sample-app.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+$"
+    },
+    "reference": {
+      "description": "Another place in the code that a finding relies on, possibly in another project.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "ref",
+        "path",
+        "line"
+      ],
+      "properties": {
+        "project": {
+          "description": "Project that holds the code.",
+          "$ref": "#/$defs/projectKey"
+        },
+        "ref": {
+          "description": "Branch, tag or commit SHA the line refers to.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "path": {
+          "description": "File path within the project.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "line": {
+          "description": "Line in that file.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "relativePath": {
+      "description": "Relative path with forward slashes, without empty, '.' or '..' segments.",
+      "type": "string",
+      "pattern": "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*)(?:/(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*))*$"
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    },
+    "runId": {
+      "description": "Identifier of a review run, also the name of its work directory.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{8,64}$"
+    },
+    "severity": {
+      "description": "Severity of a finding, from the most to the least serious.",
+      "enum": [
+        "BLOCKER",
+        "MAJOR",
+        "MINOR",
+        "INFO"
+      ]
+    },
+    "sha": {
+      "description": "Full commit SHA, 40 lowercase hexadecimal characters.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    }
+  }
+}

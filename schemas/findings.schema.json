@@ -1,0 +1,680 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/findings.schema.json",
+  "title": "Findings",
+  "description": "Result of one change request after finalize: the verdict and everything the report and the publish plan are built from.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "cr",
+    "title",
+    "headSha",
+    "baseRef",
+    "verdict",
+    "files",
+    "findings",
+    "preExisting",
+    "notVerified",
+    "agentNotVerified",
+    "signalsDismissed",
+    "questions",
+    "notes",
+    "ci",
+    "criteria"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "cr": {
+      "description": "Change request the result belongs to.",
+      "$ref": "#/$defs/crKey"
+    },
+    "title": {
+      "description": "Title of the change request on the platform, as the report header shows it.",
+      "type": "string"
+    },
+    "headSha": {
+      "description": "Head commit that was reviewed.",
+      "$ref": "#/$defs/sha"
+    },
+    "baseRef": {
+      "description": "Target branch, where the criteria were read from.",
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "verdict": {
+      "description": "BLOCKED when at least one publishable BLOCKER comes from the change request itself (in findings, not preExisting) or at least one existing defect is a crash; OK otherwise. MAJOR, MINOR and INFO findings never block. The plugin never approves; OK only means nothing blocks. The verdict of the whole cascade is not stored here.",
+      "enum": [
+        "BLOCKED",
+        "OK"
+      ]
+    },
+    "summary": {
+      "description": "Overall remarks from the judgement, in Markdown.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Paths of the changed files that were reviewed or listed in notVerified, in diff order; for a removed file, its old path. The report counts them and lists those without findings.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relativePath"
+      }
+    },
+    "findings": {
+      "description": "Findings that count towards the verdict.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reportedFinding"
+      }
+    },
+    "preExisting": {
+      "description": "Defects already on the target branch, reported apart. They are never commented inline: their placement is always summary.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reportedFinding",
+        "properties": {
+          "placement": {
+            "description": "Always summary: code that already exists is never commented inline.",
+            "const": "summary"
+          }
+        }
+      }
+    },
+    "notVerified": {
+      "description": "Changed files that were not reviewed, and why.",
+      "type": "array",
+      "items": {
+        "description": "One file that was not reviewed.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "reason"
+        ],
+        "if": {
+          "properties": {
+            "reason": {
+              "enum": [
+                "match-budget-exceeded",
+                "tree-unavailable",
+                "search-unavailable"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "detail"
+          ]
+        },
+        "properties": {
+          "path": {
+            "description": "File path in the change request.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "reason": {
+            "description": "generated: marked as generated; binary: no text diff; patch-unavailable: the platform omitted the diff; noise: matches a noise glob; unsupported-language: no pack covers it; match-budget-exceeded: a rule ran out of matching steps on the file, and detail names the rule; tree-unavailable: a change-request rule could not read the repository tree at head for the file, and detail names the rule; search-unavailable: a change-request rule could not search the code for a symbol of the file, and detail names the rule and the symbol. content-unavailable: the platform did not give the contents of the file, and detail says why; the file is left out of the rules.",
+            "enum": [
+              "generated",
+              "binary",
+              "patch-unavailable",
+              "noise",
+              "unsupported-language",
+              "match-budget-exceeded",
+              "tree-unavailable",
+              "search-unavailable",
+              "content-unavailable"
+            ]
+          },
+          "detail": {
+            "description": "Optional human-readable detail; required for match-budget-exceeded, tree-unavailable and search-unavailable, where it starts with the rule.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "agentNotVerified": {
+      "description": "What the agent could not check, from the judgement, for example a behaviour that depends on code outside the change request. Separate from notVerified, which lists files.",
+      "type": "array",
+      "items": {
+        "description": "One thing that was not checked.",
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "signalsDismissed": {
+      "description": "Signals the judgement dismissed, in work package order, each with the reason. They appear in the report and are never published.",
+      "type": "array",
+      "items": {
+        "description": "One dismissed signal.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "path",
+          "line",
+          "defaultSeverity",
+          "reason"
+        ],
+        "properties": {
+          "rule": {
+            "description": "Rule of the signal.",
+            "$ref": "#/$defs/ruleId"
+          },
+          "path": {
+            "description": "File of the signal.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "line": {
+            "description": "Line of the signal, on the RIGHT side.",
+            "$ref": "#/$defs/line"
+          },
+          "defaultSeverity": {
+            "description": "Severity of the rule in its catalog. A signal of a rule that needs judgement has no severity of its own, so this is what tells a dismissed BLOCKER from a dismissed MINOR; the report marks the dismissed signals whose rule is BLOCKER by default.",
+            "$ref": "#/$defs/severity"
+          },
+          "reason": {
+            "description": "Why the judgement dismissed it.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "questions": {
+      "description": "Questions for the author from the judgement. They appear in the report and are never published.",
+      "type": "array",
+      "items": {
+        "description": "One question, optionally tied to a line.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "if": {
+          "required": [
+            "line"
+          ]
+        },
+        "then": {
+          "required": [
+            "path"
+          ]
+        },
+        "properties": {
+          "path": {
+            "description": "File the question is about.",
+            "$ref": "#/$defs/relativePath"
+          },
+          "line": {
+            "description": "Line the question is about, at the head commit; only with path.",
+            "$ref": "#/$defs/line"
+          },
+          "text": {
+            "description": "The question, in Markdown.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "notes": {
+      "description": "Short remarks of the judgement for the report, at most three.",
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "description": "One remark of at most 200 characters.",
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 200
+      }
+    },
+    "ci": {
+      "description": "State of the checks on the head commit when the change request was collected.",
+      "$ref": "#/$defs/ci"
+    },
+    "criteria": {
+      "description": "Criteria the change request was reviewed with, always read from the target branch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "profile",
+        "profileReason",
+        "packs",
+        "dimensions",
+        "notes"
+      ],
+      "properties": {
+        "source": {
+          "description": "Where the criteria come from.",
+          "$ref": "#/$defs/criteriaSource"
+        },
+        "profile": {
+          "description": "Profile in use.",
+          "$ref": "#/$defs/profile"
+        },
+        "profileReason": {
+          "description": "Why the profile was chosen, in a few words for the report header, for example set in .agent-code-review/config.json.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "packs": {
+          "description": "Stack packs in use.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/packId"
+          }
+        },
+        "dimensions": {
+          "description": "Repository dimensions of the packs in use, by dimension id (lowercase words joined by hyphens), with the value chosen and why.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "The value of one dimension and why it was chosen.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "reason"
+            ],
+            "properties": {
+              "value": {
+                "description": "Value of the dimension.",
+                "$ref": "#/$defs/dimensionId"
+              },
+              "reason": {
+                "description": "Why the value was chosen, in a few words for the report header.",
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        "notes": {
+          "description": "Notes for the summary, for example that the change request edits its own criteria and the edit was not applied.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "anchor": {
+      "description": "The line of the diff a finding is published on. A line in the diff anchors there: added and context lines on the RIGHT side, removed lines on the LEFT side. A line outside the hunks is relocated to the nearest visible line of its file (ties go to the lower line), and the published text then starts with \"Refers to line N of `path`, outside the changed lines.\"",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "side",
+        "line"
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "relocated"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "requestedLine"
+        ]
+      },
+      "else": {
+        "properties": {
+          "requestedLine": false
+        },
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "removed"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "side": {
+              "const": "LEFT"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "side": {
+              "const": "RIGHT"
+            }
+          }
+        }
+      },
+      "properties": {
+        "kind": {
+          "description": "added, context or removed when the finding's own line is in the diff; relocated when it is outside the hunks.",
+          "enum": [
+            "added",
+            "context",
+            "removed",
+            "relocated"
+          ]
+        },
+        "side": {
+          "description": "Diff side of the anchor line.",
+          "$ref": "#/$defs/side"
+        },
+        "line": {
+          "description": "Anchor line, in the file version of its side.",
+          "$ref": "#/$defs/line"
+        },
+        "requestedLine": {
+          "description": "Line the finding is about, on the finding's side; present only for a relocated anchor.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "ci": {
+      "description": "State of the checks on the head commit when the change request was collected.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "checks"
+      ],
+      "if": {
+        "properties": {
+          "state": {
+            "const": "unknown"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "checks": {
+            "const": []
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": false
+        }
+      },
+      "properties": {
+        "state": {
+          "description": "failing if any check failed, else pending if any is not completed, passing if all passed, none if the head has no checks, unknown when the checks could not be read. A head whose checks could not be read is never reported as none.",
+          "enum": [
+            "passing",
+            "failing",
+            "pending",
+            "none",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "description": "Why the checks could not be read: forbidden when the platform denied access, error for any other failure. Present if and only if state is unknown.",
+          "enum": [
+            "forbidden",
+            "error"
+          ]
+        },
+        "detail": {
+          "description": "Optional human-readable detail about the state, for example the platform's error message.",
+          "type": "string"
+        },
+        "checks": {
+          "description": "Every check on the head commit; empty when state is none or unknown.",
+          "type": "array",
+          "items": {
+            "description": "One check.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "status",
+              "conclusion"
+            ],
+            "properties": {
+              "name": {
+                "description": "Name of the check.",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "status": {
+                "description": "Progress of the check.",
+                "enum": [
+                  "queued",
+                  "in_progress",
+                  "completed"
+                ]
+              },
+              "conclusion": {
+                "description": "Outcome of a completed check; null while it is not completed.",
+                "enum": [
+                  "success",
+                  "failure",
+                  "neutral",
+                  "cancelled",
+                  "skipped",
+                  "timed_out",
+                  "action_required",
+                  "stale",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "crKey": {
+      "description": "Change request key: <forge>:<host>/<project>#<number>, for example github:github.com/acr-plugin-sandbox/core-lib#3.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+#[1-9][0-9]*$"
+    },
+    "criteriaSource": {
+      "description": "Where the criteria come from: overlay is .agent-code-review/, legacy is .github/skills and .github/mr-review.json, default is the packs alone.",
+      "enum": [
+        "overlay",
+        "legacy",
+        "default"
+      ]
+    },
+    "dimensionId": {
+      "description": "Identifier of a dimension or of one of its values: lowercase words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "line": {
+      "description": "Line number, starting at 1, in the file version of the chosen side.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "packId": {
+      "description": "Stack pack identifier, for example android or kotlin-multiplatform. The ids core and repository are reserved for the core and repository rules and cannot name a pack.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "profile": {
+      "description": "Kind of repository, which selects the default criteria.",
+      "enum": [
+        "app",
+        "library"
+      ]
+    },
+    "projectKey": {
+      "description": "Project key: <forge>:<host>/<project>, for example github:github.com/acr-plugin-sandbox/sample-app.",
+      "type": "string",
+      "pattern": "^(?:github|gitlab):[a-z0-9.-]+(?::[0-9]+)?/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,})(?:/(?:\\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.{3,}))+$"
+    },
+    "reference": {
+      "description": "Another place in the code that a finding relies on, possibly in another project.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "ref",
+        "path",
+        "line"
+      ],
+      "properties": {
+        "project": {
+          "description": "Project that holds the code.",
+          "$ref": "#/$defs/projectKey"
+        },
+        "ref": {
+          "description": "Branch, tag or commit SHA the line refers to.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "path": {
+          "description": "File path within the project.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "line": {
+          "description": "Line in that file.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "relativePath": {
+      "description": "Relative path with forward slashes, without empty, '.' or '..' segments.",
+      "type": "string",
+      "pattern": "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*)(?:/(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*))*$"
+    },
+    "reportedFinding": {
+      "description": "A finding after finalization, with its fingerprint, anchor and placement.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rule",
+        "severity",
+        "path",
+        "side",
+        "line",
+        "title",
+        "why",
+        "fix",
+        "references",
+        "placement"
+      ],
+      "if": {
+        "properties": {
+          "placement": {
+            "const": "inline"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "anchor"
+        ]
+      },
+      "properties": {
+        "id": {
+          "description": "Fingerprint of the finding, acr:v1:<rule>:<path>:<h12>, where h12 is the first 12 hexadecimal characters of the SHA-256 of the normalised text of the requested line (trimmed, inner whitespace collapsed), a newline and the occurrence index of that text among the findings of the change request with the same rule and path, counted in side and line order. It stays the same when the line moves, and is embedded in published notes so that a finding is not posted twice.",
+          "type": "string",
+          "pattern": "^acr:v1:[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*:(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*)(?:/(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*))*:[0-9a-f]{12}$"
+        },
+        "rule": {
+          "description": "Rule the finding applies.",
+          "$ref": "#/$defs/ruleId"
+        },
+        "severity": {
+          "description": "How serious the finding is.",
+          "$ref": "#/$defs/severity"
+        },
+        "path": {
+          "description": "File path in the change request; for a removed file, its old path.",
+          "$ref": "#/$defs/relativePath"
+        },
+        "side": {
+          "description": "Diff side that line and startLine refer to.",
+          "$ref": "#/$defs/side"
+        },
+        "line": {
+          "description": "Last line of the finding.",
+          "$ref": "#/$defs/line"
+        },
+        "startLine": {
+          "description": "First line of a finding that spans several lines; absent for a single line.",
+          "$ref": "#/$defs/line"
+        },
+        "title": {
+          "description": "What is wrong, in one line.",
+          "type": "string",
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+        },
+        "why": {
+          "description": "The consequence: what goes wrong if the code ships as it is, in Markdown.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "fix": {
+          "description": "The smallest safe correction, in Markdown. A finding without a fix is not a finding.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "suggestion": {
+          "description": "Replacement text for the lines from startLine (or line) to line, without a trailing newline.",
+          "type": "string"
+        },
+        "references": {
+          "description": "Other places the finding relies on.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference"
+          }
+        },
+        "crash": {
+          "description": "True when the defect makes the app crash. Meaningful only in preExisting: an existing defect that crashes the app makes the change request BLOCKED. On findings of the change request it is rejected later by the judgement validation.",
+          "type": "boolean",
+          "default": false
+        },
+        "placement": {
+          "description": "Where the finding is published: inline on the diff at its anchor, or in the summary. A finding of the change request is inline whenever its file has a visible line, and goes to the summary only when the file has none (no patch).",
+          "enum": [
+            "inline",
+            "summary"
+          ]
+        },
+        "anchor": {
+          "description": "Where the finding sits on the diff; present whenever its file has a visible line, whatever the placement.",
+          "$ref": "#/$defs/anchor"
+        }
+      }
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    },
+    "severity": {
+      "description": "Severity of a finding, from the most to the least serious.",
+      "enum": [
+        "BLOCKER",
+        "MAJOR",
+        "MINOR",
+        "INFO"
+      ]
+    },
+    "sha": {
+      "description": "Full commit SHA, 40 lowercase hexadecimal characters.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "side": {
+      "description": "Side of the diff: LEFT is the target branch version, RIGHT the change request version.",
+      "enum": [
+        "LEFT",
+        "RIGHT"
+      ]
+    }
+  }
+}

@@ -1,0 +1,1044 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Brg92/agent-code-review/schemas/rules-catalog.schema.json",
+  "title": "Rules catalog",
+  "description": "The rules a stack pack defines. Findings refer to rules by id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "pack",
+    "rules"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Version of this format.",
+      "const": 1
+    },
+    "pack": {
+      "description": "Pack the catalog belongs to.",
+      "$ref": "#/$defs/packId"
+    },
+    "defaults": {
+      "description": "Settings shared by the rules of the catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "Files of rules that do not set their own.",
+          "$ref": "#/$defs/files"
+        },
+        "ignoreLines": {
+          "description": "Patterns matched from the first code token of a line; the lines they match are skipped by every rule of the catalog.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        }
+      }
+    },
+    "rules": {
+      "description": "Rules of the pack.",
+      "type": "array",
+      "items": {
+        "description": "One rule.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "description",
+          "languages",
+          "tags"
+        ],
+        "if": {
+          "required": [
+            "match"
+          ]
+        },
+        "then": {
+          "if": {
+            "required": [
+              "needsJudgement"
+            ],
+            "properties": {
+              "needsJudgement": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "why",
+              "fix"
+            ]
+          }
+        },
+        "properties": {
+          "id": {
+            "description": "Rule identifier.",
+            "$ref": "#/$defs/ruleId"
+          },
+          "title": {
+            "description": "One-line summary.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "severity": {
+            "description": "Default severity; criteria may say more. A rule that needs judgement still declares it, as the severity the judgement starts from.",
+            "$ref": "#/$defs/severity"
+          },
+          "needsJudgement": {
+            "description": "True if the rule only points at code to look at: its signals carry no severity, and the judgement decides whether there is a finding and how serious it is.",
+            "default": false,
+            "type": "boolean"
+          },
+          "description": {
+            "description": "What the rule checks and why, in Markdown.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "why": {
+            "description": "Consequence written into the findings made from the rule's signals: what goes wrong if the code ships as it is, in one sentence of Markdown. Required when the rule has match and does not need judgement; otherwise the judgement writes the text.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "fix": {
+            "description": "Smallest safe correction written into the findings made from the rule's signals, in one sentence of Markdown. Required when the rule has match and does not need judgement; otherwise the judgement writes the text.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "languages": {
+            "description": "Languages the rule applies to; empty means all languages of the pack.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/languageId"
+            }
+          },
+          "tags": {
+            "description": "Free-form tags, for example coroutines.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$"
+            }
+          },
+          "group": {
+            "description": "Section heading under which the rule is listed in the checklist generated from the catalog; rules with the same group are listed together, in catalog order. Absent: the rule is listed without a heading.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "when": {
+            "description": "Conditions for the rule to apply to a repository; all must hold. profile lists the profiles; any other key is a dimension of the pack and lists its values. Absent: the rule always applies.",
+            "type": "object",
+            "properties": {
+              "profile": {
+                "description": "Profiles the rule applies to.",
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/profile"
+                }
+              }
+            },
+            "additionalProperties": {
+              "description": "Values of the dimension named by the key, one of which the repository must have.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/dimensionId"
+              }
+            }
+          },
+          "match": {
+            "description": "What the rule matches mechanically. Absent: the rule is only judged, never matched.",
+            "$ref": "#/$defs/match"
+          },
+          "options": {
+            "description": "Parameters of the match a repository may override with ruleOptions in its configuration, each with the bounds of the values it may set. The value in the match is the default and lies within the bounds. In the title, description, why and fix, {<parameter>} stands for the value in use. Absent: the rule has nothing to override.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max": {
+                "description": "line-length: bounds of max.",
+                "$ref": "#/$defs/optionBounds"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bracketPair": {
+      "description": "A pair of brackets.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "open",
+        "close"
+      ],
+      "properties": {
+        "open": {
+          "description": "Opening character.",
+          "$ref": "#/$defs/lexerBracket"
+        },
+        "close": {
+          "description": "Closing character.",
+          "$ref": "#/$defs/lexerBracket"
+        }
+      }
+    },
+    "dimensionId": {
+      "description": "Identifier of a dimension or of one of its values: lowercase words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "element": {
+      "description": "One element of a token pattern: a token, a gap, a repeated group, or alternatives.",
+      "type": "object",
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "gap"
+        ]
+      },
+      "then": {
+        "properties": {
+          "kind": false,
+          "text": false,
+          "oneOf": false,
+          "regexp": false,
+          "at": false,
+          "repeat": false,
+          "min": false,
+          "max": false,
+          "anyOf": false
+        }
+      },
+      "else": {
+        "if": {
+          "required": [
+            "repeat"
+          ]
+        },
+        "then": {
+          "properties": {
+            "kind": false,
+            "text": false,
+            "oneOf": false,
+            "regexp": false,
+            "at": false,
+            "gap": false,
+            "anyOf": false
+          }
+        },
+        "else": {
+          "if": {
+            "required": [
+              "anyOf"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": false,
+              "text": false,
+              "oneOf": false,
+              "regexp": false,
+              "at": false,
+              "gap": false,
+              "repeat": false,
+              "min": false,
+              "max": false
+            }
+          },
+          "else": {
+            "properties": {
+              "min": false,
+              "max": false
+            }
+          }
+        }
+      },
+      "properties": {
+        "kind": {
+          "description": "Kind, or kinds, the token must have. Absent: any kind.",
+          "type": [
+            "string",
+            "array"
+          ],
+          "if": {
+            "type": "string"
+          },
+          "then": {
+            "$ref": "#/$defs/tokenKind"
+          },
+          "else": {
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/tokenKind"
+            }
+          }
+        },
+        "text": {
+          "description": "Exact text of the token.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "oneOf": {
+          "description": "Texts, one of which the token must have.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "regexp": {
+          "description": "RE2 regular expression the text of the token must contain a match of; anchor it to match the whole text. At most one of text, oneOf and regexp.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "at": {
+          "description": "True on the token the signal points at; by default, the first token of the match. At most one per pattern.",
+          "const": true
+        },
+        "gap": {
+          "description": "Skips as few tokens as needed for the rest of the pattern to match.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max": {
+              "description": "Most tokens skipped.",
+              "default": 64,
+              "type": "integer",
+              "minimum": 0
+            },
+            "balanced": {
+              "description": "True if the skipped tokens must open and close the brackets of the lexer table in pairs; the gap then never goes past a closing bracket it did not open.",
+              "default": false,
+              "type": "boolean"
+            },
+            "stopAt": {
+              "description": "Tokens the gap may not skip.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/tokenMatcher"
+              }
+            }
+          }
+        },
+        "repeat": {
+          "description": "A group of elements matched between min and max times, as many as possible.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/element"
+          }
+        },
+        "min": {
+          "description": "Fewest repetitions of repeat.",
+          "default": 0,
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "description": "Most repetitions of repeat. Absent: no limit.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "anyOf": {
+          "description": "Alternative sequences of elements, tried in order.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/element"
+            }
+          }
+        }
+      }
+    },
+    "files": {
+      "description": "Which files a rule runs on. All conditions must hold.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": {
+          "description": "Globs; the file must match one. Absent: every file of the rule languages.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/glob"
+          }
+        },
+        "exclude": {
+          "description": "Globs the file must not match.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/glob"
+          }
+        },
+        "tests": {
+          "description": "skip: not on the test files of the pack manifest; include: on every file; only: only on test files.",
+          "default": "skip",
+          "enum": [
+            "skip",
+            "include",
+            "only"
+          ]
+        },
+        "contains": {
+          "description": "Patterns, one of which must match somewhere in the file.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        },
+        "notContains": {
+          "description": "Patterns none of which may match anywhere in the file.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        }
+      }
+    },
+    "glob": {
+      "description": "Path glob with forward slashes: '*' matches within a segment, '**' matches any number of segments.",
+      "type": "string",
+      "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$"
+    },
+    "languageId": {
+      "description": "Language identifier, as in the languages of the pack manifest.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "lexerBracket": {
+      "description": "A single punctuation character: not blank, not a letter, digit or underscore.",
+      "type": "string",
+      "pattern": "^[^\\sA-Za-z0-9_]$"
+    },
+    "match": {
+      "description": "What a rule matches mechanically: token patterns or one generic detector on each file, or, with scope change-request, one detector on the whole change request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "change-request: the detector sees the whole change request (its changed files, their contents at base and at head, the repository tree at head, a code search, and the change requests above it in the cascade) instead of one file. Absent: one file at a time.",
+          "enum": [
+            "change-request"
+          ]
+        },
+        "patterns": {
+          "description": "Token patterns; a match of any of them is a signal.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        },
+        "exclude": {
+          "description": "Patterns that cancel a signal whose token lies inside one of their matches.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        },
+        "files": {
+          "description": "Which files the rule runs on; replaces the files of the catalog defaults.",
+          "$ref": "#/$defs/files"
+        },
+        "lines": {
+          "description": "all: signals on any line; added: only on lines the change request adds.",
+          "default": "all",
+          "enum": [
+            "all",
+            "added"
+          ]
+        },
+        "detector": {
+          "description": "A generic detector instead of token patterns. On each file, line-length: lines longer than max runes; missing-doc: declarations at top level or directly in a type body with no doc comment right before them. On the change request (scope change-request), missing-test: an added or modified source whose test is neither in the change request nor under a test root of its module; counterpart: a changed file whose counterpart in another group exists and is not changed; symbol-usage: a public symbol the change request removes, or gives a new required parameter, that the repositories of the change requests above it in the cascade still use; expect-actual: an expect declaration added or changed in the common group with no matching actual in a platform group of its module.",
+          "enum": [
+            "line-length",
+            "missing-doc",
+            "missing-test",
+            "counterpart",
+            "symbol-usage",
+            "expect-actual"
+          ]
+        },
+        "max": {
+          "description": "line-length: longest allowed line, in runes, line break excluded.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "declarations": {
+          "description": "missing-doc: words that start a declaration.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "minItems": 1
+        },
+        "modifiers": {
+          "description": "missing-doc: words that may come between the annotations and the declaration word.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "skipModifiers": {
+          "description": "missing-doc: modifiers that exempt the declaration.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "types": {
+          "description": "missing-doc: declaration words that open a type, whose body holds members.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "minItems": 1
+        },
+        "notAfter": {
+          "description": "missing-doc: punctuation after which a type word does not declare a type, for example ::.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^\\S+$"
+          }
+        },
+        "annotation": {
+          "description": "missing-doc: punctuation that starts an annotation, for example @.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "skipAnnotations": {
+          "description": "missing-doc: annotation names that exempt the declaration.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "header": {
+          "description": "missing-doc: brackets of the header of a type, whose contents are not members.",
+          "$ref": "#/$defs/bracketPair"
+        },
+        "body": {
+          "description": "missing-doc: brackets of a body.",
+          "$ref": "#/$defs/bracketPair"
+        },
+        "sources": {
+          "description": "missing-test: globs of the source files that need a test.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/glob"
+          }
+        },
+        "nameSuffixes": {
+          "description": "missing-test: endings of the file name, extension excluded, that make a source need a test, for example ViewModel.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "moduleSeparator": {
+          "description": "missing-test: path fragment that ends the module part of a source path, for example src/main/; the test roots are relative to what comes before it.",
+          "type": "string",
+          "pattern": "^[^/\\\\*{}]+(?:/[^/\\\\*{}]+)*/$"
+        },
+        "testRoots": {
+          "description": "missing-test: directories, relative to the module, where the tests of its sources live, for example src/test.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[^/\\\\*{}]+(?:/[^/\\\\*{}]+)*$"
+          }
+        },
+        "testName": {
+          "description": "missing-test: file name of the test, extension excluded, where {name} stands for the name of the source, for example {name}Test.",
+          "type": "string",
+          "pattern": "^[^/\\\\*{}]*\\{name\\}[^/\\\\*{}]*$"
+        },
+        "testExtensions": {
+          "description": "missing-test: extensions a test file may have, for example .kt.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^\\.[A-Za-z0-9]+$"
+          }
+        },
+        "groups": {
+          "description": "counterpart: the groups, as they appear in paths, for example androidMain and iosMain; exactly one of groups and groupsFrom. expect-actual: the platform groups that need an actual when the module has files in them.",
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "groupsFrom": {
+          "description": "counterpart: where the groups come from instead of groups. config.variants: the variants of the repository configuration; the rule is skipped when there are fewer than two.",
+          "enum": [
+            "config.variants"
+          ]
+        },
+        "groupPattern": {
+          "description": "counterpart and expect-actual: how a group appears in a path, with {group} standing for it, for example src/{group}/. A file is under a group when its path contains the pattern at the start of a segment; what comes before is its module.",
+          "type": "string",
+          "pattern": "^(?:[^/\\\\*{}]+/)*[^/\\\\*{}]*\\{group\\}[^/\\\\*{}]*/$"
+        },
+        "stripSuffixes": {
+          "description": "counterpart: endings removed from a file name, before its extension, when comparing paths across groups, for example .android so that Foo.android.kt and Foo.ios.kt are counterparts.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^\\.[A-Za-z0-9_-]+$"
+          }
+        },
+        "symbolChange": {
+          "description": "symbol-usage: which change of a public symbol is checked. removed: the symbol is gone at head; required-parameter: a function has, at head, a parameter without a default whose name it did not have at base.",
+          "enum": [
+            "removed",
+            "required-parameter"
+          ]
+        },
+        "expectKeyword": {
+          "description": "expect-actual: modifier of a declaration that needs an actual in every platform group, for example expect.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "actualKeyword": {
+          "description": "expect-actual: modifier of the declaration that provides it, for example actual.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "commonGroup": {
+          "description": "expect-actual: the group whose expect declarations are checked, for example commonMain.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "intermediateGroups": {
+          "description": "expect-actual: platform groups that are intermediate source sets, each with the target groups below it, for example iosMain with iosArm64Main and iosX64Main. When the intermediate group has files at head, it must hold the actual; when it has none, each of its target groups with files must. Every key must be one of groups; a target group is not one of groups.",
+          "type": "object",
+          "additionalProperties": {
+            "description": "The target groups below the intermediate group.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "scope"
+        ]
+      },
+      "then": {
+        "required": [
+          "detector"
+        ],
+        "properties": {
+          "patterns": false,
+          "exclude": false,
+          "files": false,
+          "lines": false,
+          "max": false,
+          "declarations": false,
+          "modifiers": false,
+          "skipModifiers": false,
+          "types": false,
+          "notAfter": false,
+          "annotation": false,
+          "skipAnnotations": false,
+          "header": false,
+          "body": false,
+          "detector": {
+            "enum": [
+              "missing-test",
+              "counterpart",
+              "symbol-usage",
+              "expect-actual"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "detector": {
+              "const": "missing-test"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "sources",
+            "nameSuffixes",
+            "moduleSeparator",
+            "testRoots",
+            "testName",
+            "testExtensions"
+          ],
+          "properties": {
+            "groups": false,
+            "groupsFrom": false,
+            "groupPattern": false,
+            "stripSuffixes": false,
+            "symbolChange": false,
+            "expectKeyword": false,
+            "actualKeyword": false,
+            "commonGroup": false,
+            "intermediateGroups": false
+          }
+        },
+        "else": {
+          "if": {
+            "properties": {
+              "detector": {
+                "const": "counterpart"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "groupPattern"
+            ],
+            "properties": {
+              "sources": false,
+              "nameSuffixes": false,
+              "moduleSeparator": false,
+              "testRoots": false,
+              "testName": false,
+              "testExtensions": false,
+              "symbolChange": false,
+              "expectKeyword": false,
+              "actualKeyword": false,
+              "commonGroup": false,
+              "intermediateGroups": false
+            },
+            "if": {
+              "required": [
+                "groups"
+              ]
+            },
+            "then": {
+              "properties": {
+                "groupsFrom": false
+              }
+            },
+            "else": {
+              "required": [
+                "groupsFrom"
+              ]
+            }
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "detector": {
+                  "const": "symbol-usage"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "symbolChange"
+              ],
+              "properties": {
+                "sources": false,
+                "nameSuffixes": false,
+                "moduleSeparator": false,
+                "testRoots": false,
+                "testName": false,
+                "testExtensions": false,
+                "groups": false,
+                "groupsFrom": false,
+                "groupPattern": false,
+                "stripSuffixes": false,
+                "expectKeyword": false,
+                "actualKeyword": false,
+                "commonGroup": false,
+                "intermediateGroups": false
+              }
+            },
+            "else": {
+              "required": [
+                "expectKeyword",
+                "actualKeyword",
+                "commonGroup",
+                "groups",
+                "groupPattern"
+              ],
+              "properties": {
+                "sources": false,
+                "nameSuffixes": false,
+                "moduleSeparator": false,
+                "testRoots": false,
+                "testName": false,
+                "testExtensions": false,
+                "groupsFrom": false,
+                "stripSuffixes": false,
+                "symbolChange": false
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "sources": false,
+          "nameSuffixes": false,
+          "moduleSeparator": false,
+          "testRoots": false,
+          "testName": false,
+          "testExtensions": false,
+          "groups": false,
+          "groupsFrom": false,
+          "groupPattern": false,
+          "stripSuffixes": false,
+          "symbolChange": false,
+          "expectKeyword": false,
+          "actualKeyword": false,
+          "commonGroup": false,
+          "intermediateGroups": false,
+          "detector": {
+            "enum": [
+              "line-length",
+              "missing-doc"
+            ]
+          }
+        },
+        "if": {
+          "required": [
+            "detector"
+          ]
+        },
+        "then": {
+          "properties": {
+            "patterns": false,
+            "exclude": false
+          },
+          "if": {
+            "properties": {
+              "detector": {
+                "const": "line-length"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "max"
+            ],
+            "properties": {
+              "declarations": false,
+              "modifiers": false,
+              "skipModifiers": false,
+              "types": false,
+              "notAfter": false,
+              "annotation": false,
+              "skipAnnotations": false,
+              "header": false,
+              "body": false
+            }
+          },
+          "else": {
+            "required": [
+              "declarations",
+              "types",
+              "annotation",
+              "header",
+              "body"
+            ],
+            "properties": {
+              "max": false
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "patterns"
+          ],
+          "properties": {
+            "max": false,
+            "declarations": false,
+            "modifiers": false,
+            "skipModifiers": false,
+            "types": false,
+            "notAfter": false,
+            "annotation": false,
+            "skipAnnotations": false,
+            "header": false,
+            "body": false
+          }
+        }
+      }
+    },
+    "optionBounds": {
+      "description": "Smallest and largest value a repository may set for a parameter, both included.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "description": "Smallest value allowed.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max": {
+          "description": "Largest value allowed; not less than min.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "packId": {
+      "description": "Stack pack identifier, for example android or kotlin-multiplatform. The ids core and repository are reserved for the core and repository rules and cannot name a pack.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "pattern": {
+      "description": "A sequence of elements matched against consecutive code tokens of a file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tokens"
+      ],
+      "properties": {
+        "languages": {
+          "description": "Languages the pattern applies to, among those of the rule. Absent: all of them.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/languageId"
+          }
+        },
+        "tokens": {
+          "description": "Elements of the pattern.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/element"
+          }
+        }
+      }
+    },
+    "profile": {
+      "description": "Kind of repository, which selects the default criteria.",
+      "enum": [
+        "app",
+        "library"
+      ]
+    },
+    "ruleId": {
+      "description": "Rule identifier: lowercase words joined by hyphens, optionally in dot-separated groups, for example no-double-bang.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    },
+    "severity": {
+      "description": "Severity of a finding, from the most to the least serious.",
+      "enum": [
+        "BLOCKER",
+        "MAJOR",
+        "MINOR",
+        "INFO"
+      ]
+    },
+    "tokenKind": {
+      "description": "Kind of a code token: identifier, keyword, word (an identifier or a keyword, soft keywords included), number, string, raw-string, char, punct, or any. Comments are never matched.",
+      "enum": [
+        "identifier",
+        "keyword",
+        "word",
+        "number",
+        "string",
+        "raw-string",
+        "char",
+        "punct",
+        "any"
+      ]
+    },
+    "tokenMatcher": {
+      "description": "Conditions on one token; all must hold.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "Kind, or kinds, the token must have. Absent: any kind.",
+          "type": [
+            "string",
+            "array"
+          ],
+          "if": {
+            "type": "string"
+          },
+          "then": {
+            "$ref": "#/$defs/tokenKind"
+          },
+          "else": {
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/tokenKind"
+            }
+          }
+        },
+        "text": {
+          "description": "Exact text of the token.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "oneOf": {
+          "description": "Texts, one of which the token must have.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "regexp": {
+          "description": "RE2 regular expression the text of the token must contain a match of; anchor it to match the whole text. At most one of text, oneOf and regexp.",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    }
+  }
+}
