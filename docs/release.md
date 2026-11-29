@@ -1,8 +1,14 @@
 # Release
 
-How a release of `agent-code-review` is built and published. This file grows with
-the release workflow; the first section records the two checks that decide how the
-`release` branch can be protected and installed.
+How a release of `agent-code-review` is built and published, written for the
+developer. Section 1 records the two checks that decide how the `release` branch
+is protected and installed; sections 2 to 6 are the workflow, the one-time setup,
+the steps of a release, how to verify what it produced and what to do when a run
+fails halfway.
+
+The development agent never does any of the steps below: it does not create or
+push a tag, run the workflow for real, or create a key, a secret, an environment
+or a ruleset (see [AGENTS.md](../AGENTS.md), section 6).
 
 ## 1. Checks before the workflow (read 2026-11-29)
 
@@ -94,3 +100,207 @@ What this means for the plan:
   repository instead of a branch of this one, with the same environment and
   identity. This is decided after the developer confirms or tests the IDE
   (milestone M6 verifies the host).
+
+## 2. What a release is
+
+A release of version `X.Y.Z` (or `X.Y.Z-beta.N`) is made by pushing the tag
+`vX.Y.Z` from `main`. The workflow `.github/workflows/release.yml` runs on a pushed
+tag `v*` and on nothing else; it is not a required check of `protect-main`.
+
+**Job `build`** has no secret and `contents: read`:
+
+1. the tag is `v` and a SemVer version without build metadata
+   (`go run ./tools/releasetree -tag <tag>`); a version with a `-` part, such as
+   `-beta.1`, is a pre-release;
+2. the commit of the tag is reachable from `main`;
+3. no GitHub Release exists for the tag (it never deletes one);
+4. `tools/releasebuild` builds the six executables: `CGO_ENABLED=0`, `-trimpath`,
+   `-buildvcs=false`, the version injected with `-ldflags`, every file dated
+   1980-01-01 (linux, darwin and windows on amd64 and arm64);
+5. `tools/releasetree` writes the release tree with the executables in
+   `bin/<os>-<arch>/` next to the launchers, builds the seven archives and
+   `SHA256SUMS`, and checks that the executables inside the archives are
+   byte-identical to the ones in the tree;
+6. the archives and the executables are uploaded as workflow artifacts (7 days).
+
+**Job `publish`** needs `build`, runs in the environment `release` (it waits for
+your approval) and has `contents: write`, `id-token: write` and
+`attestations: write`, nothing else:
+
+1. stops if a GitHub Release for the tag exists, before writing anything;
+2. checks the downloaded archives against `SHA256SUMS`;
+3. attests build provenance of the seven archives, `SHA256SUMS` and the six
+   executables;
+4. builds one orphan commit, `release: v<version>`, from the plugin archive (the
+   same bytes that were attested and that are in the Release) and force-pushes it
+   to `release` with the deploy key; it refuses to push unless seven files have mode
+   `100755` (the launcher and the six executables);
+5. creates the GitHub Release for the tag, marked pre-release for `-beta.N`, with
+   the seven archives and `SHA256SUMS`.
+
+The Release is created **last** on purpose: it is the mark of a finished run. A run
+that fails before it can be run again; a run that stopped after it cannot, which
+is the rule "never write when a Release exists".
+
+The workflow never touches `main` or a tag. Its only push is
+`+HEAD:refs/heads/release`; `internal/guards` fails if the trigger, the
+permissions, the environment, the pins or that push change.
+
+### The seven archives
+
+All are named with the version of the tag.
+
+| Archive | Holds |
+|---|---|
+| `agent-code-review_<version>_<os>_<arch>.tar.gz` (linux, darwin) or `.zip` (windows), six of them | one folder with the executable, `packs/`, `schemas/`, `LICENSE` and `README.md`: the layout of [runtime-layout.md](runtime-layout.md) for a release archive |
+| `agent-code-review_<version>_plugin.tar.gz` | the whole release tree, which is also the content of the `release` branch |
+
+`SHA256SUMS` lists the seven, one `<sha256>  <name>` line each, in name order.
+Entries are in path order, owned by 0, dated 1980-01-01 and carry an explicit mode
+(`0755` for executables and the `sh` launcher, `0644` for the rest). The same
+sources and the same Go release give the same bytes; CI builds twice and
+compares. The `go version` of a release is printed in the job summary.
+
+## 3. One-time setup (by hand)
+
+Do these once, before the first release. `<owner>/<repo>` is this repository.
+
+### 3.1 Deploy key
+
+1. Make a key pair with no passphrase, in a scratch folder:
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "agent-code-review release workflow" -f ./release-deploy-key
+   ```
+
+2. Repository **Settings → Deploy keys → Add deploy key**: title
+   `release workflow`, paste the content of `release-deploy-key.pub`, tick
+   **Allow write access**, add.
+
+### 3.2 Environment `release`
+
+1. **Settings → Environments → New environment**, name `release`.
+2. Tick **Required reviewers** and add yourself. Leave **Prevent self-review**
+   off: you push the tag and you approve the run.
+3. **Deployment branches and tags → Selected branches and tags → Add deployment
+   branch or tag rule**: type **Tag**, pattern `v*`.
+4. **Environment secrets → Add secret**: name `RELEASE_DEPLOY_KEY`, value the whole
+   content of the private file `release-deploy-key`, including the first and last
+   line.
+5. Delete the key files from your machine (`shred -u release-deploy-key
+   release-deploy-key.pub`, or your system's secure delete).
+
+### 3.3 Ruleset `protect-release`
+
+**Settings → Rules → Rulesets → New ruleset → New branch ruleset**:
+
+- name `protect-release`, enforcement **Active**;
+- **Target branches → Add target → Include by pattern**: `release`;
+- rules: tick **Restrict deletions**, **Restrict updates** and **Block force
+  pushes**; tick nothing else;
+- **Bypass list**: only the release identity, the deploy key, with mode
+  **Always allow**. Do not add repository admins, yourself or any role.
+
+Section 1.1 says the documentation lists deploy keys for the API but not for the
+web interface. If **Add bypass** does not offer the deploy key, create the ruleset
+with an empty bypass list and then add the key through the API, with your own
+`gh`; this body is the one of the documented `DeployKey` actor, not tested here:
+
+```bash
+gh api --method POST repos/<owner>/<repo>/rulesets --input - <<'JSON'
+{
+  "name": "protect-release",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/heads/release"], "exclude": []}},
+  "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
+  "bypass_actors": [{"actor_type": "DeployKey", "actor_id": null, "bypass_mode": "always"}]
+}
+JSON
+```
+
+If the ruleset has already been created in the web interface, change it with
+`PUT repos/<owner>/<repo>/rulesets/<id>` and the same body instead.
+
+### 3.4 Prove the bypass before the first release
+
+The documentation does not say that a deploy key bypass covers updates, force
+pushes and deletions, so test it on a scratch branch, which costs nothing:
+
+1. Add the pattern `release-bypass-test` to the ruleset's **Include by pattern**.
+2. With the deploy key (`GIT_SSH_COMMAND="ssh -i ./release-deploy-key -o
+   IdentitiesOnly=yes"`, kept in a scratch folder for this test; do not delete the
+   key files until it is over), push a commit to `release-bypass-test`, then an
+   unrelated orphan commit with `git push --force`: both must succeed.
+3. Push another unrelated commit with your own account, also with `--force`: it
+   must be **rejected** by the ruleset.
+4. Delete the scratch branch with the deploy key (`git push --delete`), remove the
+   pattern from the ruleset and delete the key files.
+
+If step 2 is rejected or step 3 is accepted, stop: use a GitHub App instead
+(section 1.1) and change the workflow's push step before releasing.
+
+## 4. Cut a release
+
+1. Pick the version: `X.Y.Z`, or `X.Y.Z-beta.N` for a pre-release. The first
+   release is `0.9.0-beta.1`.
+2. Be on the commit to release, with a green CI on `main`:
+
+   ```bash
+   git checkout main && git pull
+   ```
+
+3. Create and push the tag (the only push that starts the workflow):
+
+   ```bash
+   git tag -a v0.9.0-beta.1 -m "v0.9.0-beta.1"
+   ```
+
+   ```bash
+   git push origin v0.9.0-beta.1
+   ```
+
+4. **Actions → Release**: the `build` job runs. When `publish` shows **Waiting**,
+   open it, **Review deployments**, tick `release`, **Approve and deploy**.
+5. Check the outcome:
+   - the Release `v0.9.0-beta.1` has the seven archives and `SHA256SUMS`, and is
+     marked **Pre-release** for a `-beta.N`;
+   - `git ls-remote origin release` shows one new commit; `git log --oneline -1
+     origin/release` is `release: v0.9.0-beta.1`;
+   - on a clean configuration, `claude plugin marketplace add
+     <owner>/<repo>#release` and `claude plugin install
+     agent-code-review@agent-code-review` work and `agent-code-review version`
+     prints the version.
+
+## 5. Verify an archive (optional)
+
+The product never needs `gh`; these steps are for whoever wants the proof.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+(macOS: `shasum -a 256 --check --ignore-missing SHA256SUMS`; Windows PowerShell:
+`Get-FileHash <file> -Algorithm SHA256` and compare with the line of
+`SHA256SUMS`.)
+
+```bash
+gh attestation verify agent-code-review_0.9.0-beta.1_linux_amd64.tar.gz --repo <owner>/<repo>
+```
+
+The same command verifies `SHA256SUMS` and any executable taken out of an archive;
+the attestation names the workflow, the tag and the commit it was built from.
+
+## 6. When a run fails halfway
+
+| Where it stopped | What is written | What to do |
+|---|---|---|
+| `build`, any step | nothing | Read the error. If it is external (network, runner), **Re-run failed jobs**. If it is the code, fix it on `main` through a pull request, then move the tag: `git tag -d vX.Y.Z`, `git push --delete origin vX.Y.Z`, tag the new commit and push it. Only you touch tags |
+| `publish`, before the push | the attestations, nothing else | **Re-run failed jobs** and approve again; the artifacts last 7 days, after that **Re-run all jobs** rebuilds them (same bytes for the same Go release) |
+| `publish`, after the push, before the Release | `release` holds the new commit | **Re-run failed jobs**: the push replaces `release` with a new commit with the same tree, then the Release is created |
+| after the Release exists | everything | Nothing to re-run: the workflow stops by design. If the Release is wrong, do not edit it; cut the next version. To redo the same version, delete the Release and the tag by hand first |
+| "a GitHub Release already exists" | nothing | Expected on a second run of a finished release |
+
+Never fix a failure by weakening a check, deleting a Release from the workflow or
+pushing to `release` by hand. If the deploy key leaks, delete it in **Settings →
+Deploy keys**, make a new one (section 3.1) and replace the environment secret.
