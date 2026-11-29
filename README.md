@@ -51,7 +51,7 @@ GitHub Copilot in JetBrains IDEs and Android Studio does not document a way to a
 
 ## Install from the archives
 
-Each [GitHub Release](https://github.com/Brg92/agent-code-review/releases) has one archive per system, `agent-code-review_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows), the archive `agent-code-review_<version>_plugin.tar.gz` with the whole plugin, and `SHA256SUMS`. Unpack the archive of your system: it holds one folder with the executable, `packs/` and `schemas/`. Keep them together and add that folder to the `PATH`; then `agent-code-review doctor` shows where the packs and schemas were found ([docs/runtime-layout.md](docs/runtime-layout.md)). To check what you downloaded, see [docs/release.md](docs/release.md), section 5.
+Each [GitHub Release](https://github.com/Brg92/agent-code-review/releases) has one archive per system, `agent-code-review_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows), the archive `agent-code-review-plugin_<version>.zip` with the whole plugin, and `SHA256SUMS`. Unpack the archive of your system: it holds one folder with the executable, `packs/` and `schemas/`. Keep them together and add that folder to the `PATH`; then `agent-code-review doctor` shows where the packs and schemas were found ([docs/runtime-layout.md](docs/runtime-layout.md)). To check what you downloaded, see [docs/release.md](docs/release.md), section 5.
 
 ## Install the plugin from a local path (development)
 

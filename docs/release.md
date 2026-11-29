@@ -131,10 +131,11 @@ your approval) and has `contents: write`, `id-token: write` and
 2. checks the downloaded archives against `SHA256SUMS`;
 3. attests build provenance of the seven archives, `SHA256SUMS` and the six
    executables;
-4. builds one orphan commit, `release: v<version>`, from the plugin archive (the
-   same bytes that were attested and that are in the Release) and force-pushes it
-   to `release` with the deploy key; it refuses to push unless seven files have mode
-   `100755` (the launcher and the six executables);
+4. unpacks the plugin archive (the same bytes that were attested and that are in
+   the Release), builds one orphan commit, `release: v<version>`, and
+   force-pushes it to the target with the deploy key; it refuses to push unless
+   exactly eight files have mode `100755` (both launchers and the six
+   executables, which the plugin archive keeps, see below);
 5. creates the GitHub Release for the tag, marked pre-release for `-beta.N`, with
    the seven archives and `SHA256SUMS`.
 
@@ -142,9 +143,16 @@ The Release is created **last** on purpose: it is the mark of a finished run. A 
 that fails before it can be run again; a run that stopped after it cannot, which
 is the rule "never write when a Release exists".
 
-The workflow never touches `main` or a tag. Its only push is
-`+HEAD:refs/heads/release`; `internal/guards` fails if the trigger, the
-permissions, the environment, the pins or that push change.
+The workflow never touches `main` or a tag. Its only push goes to the **target**,
+one workflow parameter, `RELEASE_TARGET`, written `<owner>/<repo>#<branch>`. Its
+default is this repository and `release`; to push somewhere else (for example the
+distribution repository of section 1.2) set the repository variable
+`RELEASE_TARGET` (**Settings → Secrets and variables → Actions → Variables**) and
+make the deploy key and the ruleset belong to that repository. The push step
+refuses a target that is not of that form and a branch called `main`. The commit
+message is `release: v<version>`, with nothing else. `internal/guards` fails if
+the trigger, the permissions, the environment, the pins, the definition of the
+target, the commit message or the single push to the target change.
 
 ### The seven archives
 
@@ -153,11 +161,13 @@ All are named with the version of the tag.
 | Archive | Holds |
 |---|---|
 | `agent-code-review_<version>_<os>_<arch>.tar.gz` (linux, darwin) or `.zip` (windows), six of them | one folder with the executable, `packs/`, `schemas/`, `LICENSE` and `README.md`: the layout of [runtime-layout.md](runtime-layout.md) for a release archive |
-| `agent-code-review_<version>_plugin.tar.gz` | the whole release tree, which is also the content of the `release` branch |
+| `agent-code-review-plugin_<version>.zip` | one folder with the whole release tree, which is also the content of the `release` branch |
 
 `SHA256SUMS` lists the seven, one `<sha256>  <name>` line each, in name order.
-Entries are in path order, owned by 0, dated 1980-01-01 and carry an explicit mode
-(`0755` for executables and the `sh` launcher, `0644` for the rest). The same
+Entries are in path order, owned by 0, dated 1980-01-01 and carry an explicit mode:
+`0755` for the executables and both launchers (`agent-code-review` and
+`agent-code-review.cmd`), `0644` for the rest. A test unpacks the plugin archive
+with `unzip` and asks git for the modes: eight files at `100755`, nothing else. The same
 sources and the same Go release give the same bytes; CI builds twice and
 compares. The `go version` of a release is printed in the job summary.
 
@@ -195,7 +205,8 @@ Do these once, before the first release. `<owner>/<repo>` is this repository.
 **Settings → Rules → Rulesets → New ruleset → New branch ruleset**:
 
 - name `protect-release`, enforcement **Active**;
-- **Target branches → Add target → Include by pattern**: `release`;
+- **Target branches → Add target → Include by pattern**: `release` (the branch of
+  the default `RELEASE_TARGET`; use the branch of the target if you changed it);
 - rules: tick **Restrict deletions**, **Restrict updates** and **Block force
   pushes**; tick nothing else;
 - **Bypass list**: only the release identity, the deploy key, with mode
